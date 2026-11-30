@@ -1,0 +1,362 @@
+// Zahir Sales Dashboard — dasbor penawaran, top pelanggan/barang per salesman, sample & permintaan barang (pindah gudang).
+// Data dari laporan API Zahir (sales_quotation_detail, inventory_transfer_detail). Read-only terhadap data Zahir.
+// Proxy tipis: token & alamat server disimpan di browser (sessionStorage) dan dikirim per permintaan.
+'use strict';
+const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+
+const major = parseInt(process.versions.node.split('.')[0], 10);
+if (major < 18) { console.error(`Butuh Node.js 18 atau lebih baru (terpasang: ${process.version}).`); process.exit(1); }
+if (process.env.ZAHIR_INSECURE_TLS === '1' && !process.pkg) {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+  console.warn('PERINGATAN: verifikasi sertifikat TLS dimatikan (ZAHIR_INSECURE_TLS=1) — hanya untuk pengembangan.');
+}
+
+const app = express();
+const APP_VERSION = require('./package.json').version;
+const IS_PKG = !!process.pkg, IS_DESKTOP = process.env.ZI_DESKTOP === '1';
+// Folder data: DATA_ROOT > folder exe bila portable (ada data\ atau portable.txt di sampingnya) > %LOCALAPPDATA%\ZahirSalesDashboard > folder aplikasi
+function pickBaseDir() {
+  if (process.env.DATA_ROOT) return process.env.DATA_ROOT;
+  if (!IS_PKG) return __dirname;
+  const beside = path.dirname(process.execPath);
+  if (fs.existsSync(path.join(beside, 'data')) || fs.existsSync(path.join(beside, 'portable.txt'))) return beside;
+  const home = process.platform === 'win32' ? (process.env.LOCALAPPDATA || process.env.APPDATA || require('os').homedir()) : require('os').homedir();
+  return path.join(home, process.platform === 'win32' ? 'ZahirSalesDashboard' : '.zahir-sales-dashboard');
+}
+const BASE_DIR = pickBaseDir();
+const DATA_DIR = path.join(BASE_DIR, 'data');
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const loadSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) || {}; } catch { return {}; } };
+const saveSettings = o => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(SETTINGS_FILE, JSON.stringify(o, null, 2)); };
+const PORT = Number(process.env.PORT) || Number(loadSettings().port) || 3510;
+// Alamat dengar: bawaan HANYA komputer ini. Akses dari komputer lain dinyalakan sengaja (halaman login / env ZI_LAN=1 / HOST=0.0.0.0)
+const LAN_LOCKED = !!process.env.ZI_LAN || !!process.env.HOST;
+let LAN_ON = process.env.ZI_LAN === '1' || process.env.HOST === '0.0.0.0' || (!LAN_LOCKED && loadSettings().lan === true);
+let HOST = process.env.HOST || (LAN_ON ? '0.0.0.0' : '127.0.0.1'), LAN_ERR = '';
+const isLocalReq = req => /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress || '');
+
+// Kredensial client API Zahir tidak ditanam di kode: env ZAHIR_CLIENT_B64 → client.txt (samping aplikasi / data/) → kolom di halaman login.
+function readClientFile() {
+  for (const d of [process.cwd(), __dirname, DATA_DIR, process.pkg ? path.dirname(process.execPath) : null].filter(Boolean)) {
+    try { const v = fs.readFileSync(path.join(d, 'client.txt'), 'utf8').trim(); if (v) return v; } catch {}
+  }
+  return '';
+}
+const CONFIGURED_CLIENT = (process.env.ZAHIR_CLIENT_B64 || '').trim() || readClientFile();
+const COMPANY_ENDPOINTS = ['/api/v3/user_companies', '/api/v2/user_companies', '/api/v2/companies', '/api/v1/user_companies'];
+
+// Password dienkripsi di browser dengan kunci publik sesi ini (RSA-OAEP), jadi tidak terlihat polos di DevTools/Network.
+const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const PUB_JWK = publicKey.export({ format: 'jwk' });
+const decryptPassword = b64 => crypto.privateDecrypt({ key: privateKey, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, Buffer.from(b64, 'base64')).toString('utf8');
+
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public'), { etag: false, setHeaders: (res, fp) => { if (/\.(html|js|css)$/.test(fp)) res.setHeader('Cache-Control', 'no-store'); } }));
+
+app.get('/version', (req, res) => res.json({ version: APP_VERSION, clientSet: !!CONFIGURED_CLIENT, paket: (IS_PKG || IS_DESKTOP) && isLocalReq(req) }));
+// ---- lokasi server & akses jaringan (hanya bisa diubah dari komputer server itu sendiri) ----
+function lanAddrs() { const out = []; try { for (const list of Object.values(require('os').networkInterfaces())) for (const a of list || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address); } catch {} return out; }
+app.get('/setelan', (req, res) => res.json({ port: PORT, url: `http://localhost:${PORT}`, lan: LAN_ON, lanError: LAN_ERR, terkunci: LAN_LOCKED, bisaUbah: isLocalReq(req) && !LAN_LOCKED,
+  lanUrls: LAN_ON ? lanAddrs().map(ip => ({ ip, url: `http://${ip}:${PORT}` })) : [], firewall: process.platform === 'win32' }));
+app.post('/setelan', (req, res) => {
+  if (!isLocalReq(req)) return res.status(403).json({ error: 'Pengaturan hanya bisa diubah dari komputer server.' });
+  if (LAN_LOCKED) return res.status(409).json({ error: 'Akses jaringan diatur lewat variabel lingkungan (ZI_LAN/HOST).' });
+  const lan = req.body && req.body.lan === true; saveSettings({ ...loadSettings(), lan });
+  res.json({ ok: true, lan }); setTimeout(() => dengarUlang(lan ? '0.0.0.0' : '127.0.0.1', lan), 150);
+});
+app.post('/quit', (req, res) => {
+  if (!isLocalReq(req) || !(IS_PKG || IS_DESKTOP)) return res.status(403).json({ error: 'Tidak diizinkan' });
+  res.json({ ok: true }); setTimeout(() => { if (module.exports.onQuit) module.exports.onQuit(); else process.exit(0); }, 300);
+});
+app.get('/auth/pubkey', (req, res) => res.json({ jwk: PUB_JWK }));
+
+// ---------- tujuan & koneksi ke Zahir ----------
+function normServer(s) {
+  s = String(s || '').trim().replace(/\/+$/, '');
+  if (!s) throw Object.assign(new Error('Alamat server kosong'), { status: 400 });
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  if (!/^https?:\/\/[\w.-]+(:\d{1,5})?$/i.test(s)) throw Object.assign(new Error('Alamat server tidak valid: ' + s), { status: 400 });
+  return s;
+}
+// Pembatasan tujuan: token tidak boleh diteruskan ke alamat sembarangan (SSRF)
+const hostOf = u => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
+const isLocalHost = h => h === 'localhost' || /\.local$/.test(h) || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h === '::1' || h === '[::1]';
+const EXTRA_HOSTS = String(process.env.ZAHIR_ALLOWED_HOSTS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+const DEFAULT_HOSTS = ['*.zahironline.com', 'zahironline.com', '*.zahirerp.com', 'zahirerp.com'];
+const hostAllowed = (h, list) => list.some(p => p.startsWith('*.') ? (h === p.slice(2) || h.endsWith(p.slice(1))) : h === p);
+const sameDomain = (a, b) => { const p = x => x.split('.').slice(-2).join('.'); return !!a && !!b && p(a) === p(b); };
+const isIp = h => /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':');
+const sameSite = (a, b) => !!a && !!b && (a === b || (!isIp(a) && !isIp(b) && sameDomain(a, b)));
+const idOf = (...parts) => crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);
+const LOGIN_OF = new Map();   // token → server tempat login (data hanya boleh diambil dari situs yang sama)
+setInterval(() => { const now = Date.now(); for (const [k, v] of LOGIN_OF) if (now - v.at > 24 * 3600 * 1000) LOGIN_OF.delete(k); }, 3600 * 1000).unref();
+function assertTarget(server, token, opts = {}) {
+  const h = hostOf(server);
+  if (!h) throw Object.assign(new Error('Alamat server tidak valid'), { status: 400 });
+  if (isLocalHost(h)) return server;
+  if (opts.login) {
+    if (!hostAllowed(h, [...DEFAULT_HOSTS, ...EXTRA_HOSTS]) && opts.allowHost !== true)
+      throw Object.assign(new Error(`Alamat ${h} bukan domain Zahir Online dan tidak ada di ZAHIR_ALLOWED_HOSTS.`), { status: 400, needHostOk: true });
+    return server;
+  }
+  const login = token ? LOGIN_OF.get(idOf(token)) : null;
+  if (/^http:\/\//i.test(server) && !(login && login.httpOk && sameSite(h, login.host)))
+    throw Object.assign(new Error('Alamat server publik harus memakai HTTPS: ' + server), { status: 400 });
+  if (login && sameSite(h, login.host)) return server;
+  if (hostAllowed(h, [...DEFAULT_HOSTS, ...EXTRA_HOSTS])) return server;
+  throw Object.assign(new Error(`Alamat ${h} tidak diizinkan. Tambahkan lewat ZAHIR_ALLOWED_HOSTS bila ini memang server Zahir Anda.`), { status: 400 });
+}
+function clientB64(v, token) {
+  v = String(v || '').trim() || CONFIGURED_CLIENT || (token ? (LOGIN_OF.get(idOf(token)) || {}).client || '' : '');
+  if (!v) return '';
+  return v.includes(':') ? Buffer.from(v).toString('base64') : v;
+}
+function explain(e, url) {
+  const c = e.cause || e; const code = c.code || '';
+  const host = (() => { try { return new URL(url).host; } catch { return url; } })();
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `Nama server ${host} tidak ditemukan (DNS). Periksa ejaan alamat server.`;
+  if (code === 'ECONNREFUSED') return `Koneksi ke ${host} ditolak. Server mati, port salah, atau hanya bisa diakses dari jaringan internal/VPN.`;
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT' || c.name === 'TimeoutError') return `Koneksi ke ${host} time-out.`;
+  if (/CERT|certificate|self.signed|SSL|TLS/i.test(code + ' ' + c.message)) return `Sertifikat HTTPS ${host} tidak dipercaya (self-signed). Pakai alamat http:// untuk server lokal.`;
+  if (code === 'ECONNRESET') return `Koneksi ke ${host} terputus (ECONNRESET).`;
+  return `Tidak bisa menghubungi ${host}: ${c.message || e.message}${code ? ' (' + code + ')' : ''}`;
+}
+async function zfetch(url, headers = {}, method = 'GET', body) {
+  let r;
+  try {
+    const hdrs = { Accept: 'application/json', 'Content-Language': 'id', ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) };
+    for (const k of Object.keys(hdrs)) if (hdrs[k] == null || hdrs[k] === '') delete hdrs[k];
+    r = await fetch(url, { method, headers: hdrs, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(Number(process.env.ZAHIR_TIMEOUT_MS) || 600000) });
+  } catch (e) { const err = new Error(explain(e, url)); err.network = true; throw err; }
+  const text = await r.text();
+  let json; try { json = JSON.parse(text); } catch { json = { raw: text.slice(0, 2000) }; }
+  try { const c = String(r.headers.get('client') || r.headers.get('x-client') || '').trim(); const a = headers.Authorization; if (c && a && /^Bearer\s/i.test(a)) { const l = LOGIN_OF.get(idOf(a.slice(7))); if (l && !l.client) l.client = c; } } catch {}
+  return { status: r.status, json, headers: r.headers };
+}
+const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results || j.data || j.items)); return Array.isArray(a) ? a : (a && Array.isArray(a.results) ? a.results : []); };
+
+// ---------- login ----------
+const LOGIN_HITS = new Map();
+function loginThrottled(req, res) {
+  const ip = req.socket.remoteAddress || '-', now = Date.now();
+  const arr = (LOGIN_HITS.get(ip) || []).filter(t => now - t < 60000);
+  if (arr.length >= 5) { res.status(429).json({ error: 'Terlalu banyak percobaan login. Coba lagi satu menit lagi.' }); LOGIN_HITS.set(ip, arr); return true; }
+  arr.push(now); LOGIN_HITS.set(ip, arr); return false;
+}
+app.post('/auth/login', async (req, res) => {
+  if (loginThrottled(req, res)) return;
+  try {
+    const b = req.body || {};
+    let server;
+    try { server = assertTarget(normServer(b.server), null, { login: true, allowHost: b.allowHost === true }); }
+    catch (e) { return res.status(e.status || 400).json({ error: e.message, needHostOk: !!e.needHostOk }); }
+    const httpPublic = /^http:\/\//i.test(server) && !isLocalHost(hostOf(server));
+    if (httpPublic && b.allowHttp !== true) return res.status(400).json({ error: 'Alamat server publik memakai http:// (tidak terenkripsi).', needHttpOk: true });
+    let password = '';
+    if (b.password_enc) { try { password = decryptPassword(b.password_enc); } catch { return res.status(400).json({ error: 'Password terenkripsi tidak valid (server mungkin baru dijalankan ulang) — muat ulang halaman lalu login lagi' }); } }
+    if (!b.username || !password) return res.status(400).json({ error: 'Email dan password wajib diisi' });
+    const headers = { Authorization: 'Basic ' + Buffer.from(`${b.username}:${password}`).toString('base64'), client: clientB64(b.client) };
+    const r = await zfetch(server + '/api/v2/me', headers);
+    if (!r.json?.access_token) {
+      const msg = r.json?.error?.message || r.json?.message || (r.status === 401 ? 'Email / password salah' : 'Token tidak ada di respons');
+      const noClient = !String(b.client || '').trim() && !CONFIGURED_CLIENT;
+      return res.status(r.status === 200 ? 502 : r.status).json({ error: `Login gagal (HTTP ${r.status}): ${msg}` + (noClient && [400, 401, 403].includes(r.status) ? ' — bila email/password sudah benar, isi kolom "Client API Zahir".' : ''), noClient });
+    }
+    let issued = ''; try { issued = String(r.headers.get('client') || r.headers.get('x-client') || r.json.client || '').trim(); } catch {}
+    if (issued && issued === clientB64(b.client)) issued = '';
+    LOGIN_OF.set(idOf(r.json.access_token), { host: hostOf(server), server, at: Date.now(), httpOk: httpPublic, client: issued, user: String(b.username).slice(0, 120) });
+    res.json({ server, me: r.json, client: issued || undefined });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+const looksCompany = o => o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).some(k => /^(id|company_id|uuid)$/i.test(k)) && Object.keys(o).some(k => /(name|nama|company|database|slug|host)/i.test(k));
+function companyList(j, depth = 0) {
+  if (j == null || depth > 3) return [];
+  if (Array.isArray(j)) return j.filter(x => x && typeof x === 'object');
+  if (typeof j !== 'object') return [];
+  for (const k of ['results', 'data', 'items', 'companies', 'user_companies', 'rows', 'list']) if (k in j) { const l = companyList(j[k], depth + 1); if (l.length) return l; }
+  for (const v of Object.values(j)) if (Array.isArray(v) && v.length && v.every(looksCompany)) return v;
+  if (looksCompany(j)) return [j];
+  return [];
+}
+const MEMBER = new Map();
+const normIdent = v => String(v ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+const dbLabel = v => { const s = normIdent(v); if (!s.includes('.') && !s.includes('-')) return ''; return s.split('.')[0].replace(/-(pg|db|api|app)$/i, ''); };
+const IDENT_KEY = /(^|[_.-])(id|uid|uuid|slug|url|host|hostname|domain|subdomain|database|db|dbname|db_name|server|api|endpoint|code|kode)([_.-]|$)/i;
+function identVals(o, out, depth = 0, keyed = false) {
+  if (o == null || depth > 4) return;
+  if (typeof o === 'object') { for (const k of Object.keys(o)) identVals(o[k], out, depth + 1, IDENT_KEY.test(k)); return; }
+  if (!keyed || (typeof o !== 'string' && typeof o !== 'number')) return;
+  const s = normIdent(o); if (!s || s.length > 200) return;
+  out.add(s); const l = dbLabel(s); if (l) out.add(l);
+}
+app.post('/auth/companies', async (req, res) => {
+  try {
+    const token = req.body.token; if (!token) return res.status(401).json({ error: 'Belum login' });
+    const server = assertTarget(normServer(req.body.server), token);
+    const headers = { Authorization: 'Bearer ' + token, client: clientB64(req.body.client, token) };
+    const notes = [];
+    for (const ep of COMPANY_ENDPOINTS) {
+      let r = null, list = [];
+      for (const q of ['?per_page=500&sort[company.name]=asc&company[membership][status][$nin]=INACTIVE', '?per_page=500', '']) {
+        r = await zfetch(server + ep + q, headers); list = companyList(r.json);
+        if (r.status !== 200 || list.length) break;
+      }
+      if (r.status === 200 && list.length) {
+        const vals = new Set(); for (const c of list) identVals(c, vals);
+        if (vals.size) MEMBER.set(idOf(token), { at: Date.now(), set: vals });
+        return res.json({ endpoint: ep, results: list });
+      }
+      notes.push(`${ep}: HTTP ${r.status}`);
+    }
+    res.json({ endpoint: null, results: [], notes });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+app.post('/auth/company', async (req, res) => {
+  try {
+    const { token, id, endpoint } = req.body;
+    if (!token) return res.status(401).json({ error: 'Belum login' });
+    const server = assertTarget(normServer(req.body.server), token);
+    if (!/^\/api\/v\d+\/[\w\/-]+$/.test(String(endpoint || '/api/v2/user_companies'))) return res.status(400).json({ error: 'Endpoint tidak valid' });
+    const headers = { Authorization: 'Bearer ' + token, client: clientB64(req.body.client, token) };
+    const r = await zfetch(server + (endpoint || '/api/v2/user_companies') + '/' + encodeURIComponent(id), headers);
+    try { const nt = r.json?.access_token; if (nt && nt !== token) { const prev = LOGIN_OF.get(idOf(token)); LOGIN_OF.set(idOf(nt), prev ? { ...prev, at: Date.now() } : { host: hostOf(server), server, at: Date.now() }); const m = MEMBER.get(idOf(token)); if (m) MEMBER.set(idOf(nt), m); } } catch {}
+    res.status(r.status).json(r.json);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// ---------- sesi: token diverifikasi ke Zahir, perusahaan harus milik akun ----------
+const AUTH_TTL = 10 * 60 * 1000, AUTH = new Map();
+setInterval(() => { const now = Date.now(); for (const [k, v] of AUTH) if (now - v.at > AUTH_TTL) AUTH.delete(k); }, 60 * 1000).unref();
+function konteks(req) {
+  const token = (req.get('x-zahir-token') || '').trim(); if (!token) throw Object.assign(new Error('Belum login'), { status: 401 });
+  const base = assertTarget(normServer(req.get('x-zahir-base')), token);
+  const headers = { Authorization: 'Bearer ' + token, client: clientB64(req.get('x-zahir-client'), token) };
+  const company = (req.get('x-zahir-company') || '').trim(); if (company) headers['X-Company-Id'] = company;
+  const slug = (req.get('x-zahir-slug') || '').trim(); if (slug) { headers.slug = slug; headers['X-Slug'] = slug; }
+  const url = (ep, q = '') => { let u = base + ep + (q ? (ep.includes('?') ? '&' : '?') + q : ''); if (slug && !/[?&]slug=/.test(u)) u += (u.includes('?') ? '&' : '?') + 'slug=' + encodeURIComponent(slug); return u; };
+  return { token, base, headers, slug, company, url };
+}
+async function requireAuth(req, res) {
+  let k; try { k = konteks(req); } catch (e) { res.status(e.status || 400).json({ error: e.message }); return null; }
+  const key = idOf(k.token, k.base, k.slug, k.company);
+  let ent = AUTH.get(key);
+  if (!ent || Date.now() - ent.at > AUTH_TTL) {
+    ent = { key, at: Date.now(), ok: false };
+    const login = LOGIN_OF.get(idOf(k.token));
+    let tolak = false, sah = false;
+    for (const ep of ['/api/v2/me', '/api/v2/accounts?per_page=1']) {
+      try { const r = await zfetch(k.url(ep), k.headers); if (r.status < 300) { sah = true; break; } if (r.status === 401 || r.status === 403) tolak = true; } catch { break; }
+    }
+    ent.ok = sah || (!!login && sameSite(login.host, hostOf(k.base)) && !tolak);
+    // perusahaan yang dipilih harus ada di daftar perusahaan akun ini (bila daftar tersedia)
+    const m = MEMBER.get(idOf(k.token));
+    if (ent.ok && m && m.set) {
+      const wants = [k.slug, k.company].map(normIdent).filter(Boolean);
+      const hit = w => m.set.has(w) || (dbLabel(w) && m.set.has(dbLabel(w))) || [...m.set].some(v => w.startsWith(v + '.') || v.startsWith(w + '.'));
+      if (wants.length && !wants.some(hit) && !(login && wants.every(w => w === login.host || w === dbLabel(login.host)))) { ent.ok = false; ent.company = true; }
+    }
+    ent.user = login ? login.user : '';
+    AUTH.set(key, ent);
+  }
+  if (!ent.ok) { res.status(ent.company ? 403 : 401).json({ error: ent.company ? 'Perusahaan ini bukan milik akun yang sedang login' : 'Sesi tidak berlaku — silakan login ulang' }); return null; }
+  return { ...k, key: idOf(k.token, k.base, k.slug, k.company), owner: idOf(k.token), user: ent.user };
+}
+
+app.get('/sesi', async (req, res) => { const a = await requireAuth(req, res); if (!a) return; res.json({ ok: true, user: a.user }); });
+
+// ---------- utilitas data ----------
+const pesanZ = j => j?.error?.detail?.message || j?.error?.message || (typeof j?.error === 'string' ? j.error : '') || j?.message || '';
+// Data diambil per bulan, satu permintaan per saat (server Zahir memutus koneksi bila diparalelkan)
+const zlib = require('zlib');
+const LAP = require('./laporan');
+function kirimJson(req, res, obj) {
+  const body = Buffer.from(JSON.stringify(obj)); res.type('application/json');
+  if (body.length > 4096 && /\bgzip\b/.test(req.get('accept-encoding') || '')) { res.setHeader('Content-Encoding', 'gzip'); res.setHeader('Vary', 'Accept-Encoding'); return res.send(zlib.gzipSync(body, { level: 4 })); }
+  res.send(body);
+}
+const TGL = /^\d{4}-\d{2}-\d{2}$/;
+function bulanan(d1, d2) { const out = []; let a = new Date(d1 + 'T00:00:00Z'); const end = new Date(d2 + 'T00:00:00Z'); while (a <= end) { const b = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 0)); out.push([a.toISOString().slice(0, 10), (b < end ? b : end).toISOString().slice(0, 10)]); a = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1)); } return out; }
+// ---------- laporan API Zahir (penawaran & pindah gudang) ----------
+// Diambil per bulan, semua halaman. Parameter period dicoba berurutan (BELUM TERVERIFIKASI nilai mana yang diterima tiap laporan); yang berhasil diingat per server.
+const PERIOD_OK = new Map();
+async function lapHalaman(a, jenis, d1, d2) {
+  const L = LAP.LAPORAN[jenis]; const per = 500; const out = []; let first = null;
+  const kunciP = jenis + '|' + hostOf(a.base);
+  const urutan = PERIOD_OK.has(kunciP) ? [PERIOD_OK.get(kunciP)] : L.period;
+  let periodPakai, lastErr = '';
+  for (let page = 1; page <= 400; page++) {
+    let r = null;
+    for (const p of (page === 1 ? urutan : [periodPakai])) {
+      const q = new URLSearchParams({ page, per_page: per, ...(p ? { period: p } : {}), 'date[$gte]': d1, 'date[$lte]': d2, ...L.query }).toString();
+      let coba = 0;
+      for (;;) { r = await zfetch(a.url(L.ep, q), a.headers); if (![429, 502, 503, 504].includes(r.status) || ++coba > 3) break; await new Promise(x => setTimeout(x, 1500 * coba)); }
+      if (r.status < 300) { periodPakai = p; break; }
+      lastErr = `${L.ep}${p ? ' (period=' + p + ')' : ''}: ${pesanZ(r.json) || 'HTTP ' + r.status}`;
+      if (r.status === 401 || r.status === 403 || r.status === 404) break;
+    }
+    if (!r || r.status >= 300) { const e = new Error(lastErr); e.status = r && r.status === 404 ? 404 : 502; throw e; }
+    if (page === 1) PERIOD_OK.set(kunciP, periodPakai);
+    const rows = LAP.listOf(r.json); const sig = rows.length ? JSON.stringify(rows[0]).slice(0, 300) : '';
+    if (page > 1 && sig && sig === first) break; if (page === 1) first = sig;
+    out.push(...rows);
+    const pc = r.json?.page_context || r.json?.meta || {}; const tp = Number(pc.total_pages || pc.last_page) || 0, total = Number(r.json?.count ?? pc.total);
+    if (rows.length < per || (tp && page >= tp) || (Number.isFinite(total) && total > 0 && out.length >= total)) break;
+  }
+  return out;
+}
+app.get('/laporan/:jenis', async (req, res) => {
+  const a = await requireAuth(req, res); if (!a) return;
+  const jenis = req.params.jenis; if (!LAP.LAPORAN[jenis]) return res.status(404).json({ error: 'Laporan tidak dikenal' });
+  const d1 = String(req.query.dari || ''), d2 = String(req.query.sampai || '');
+  if (!TGL.test(d1) || !TGL.test(d2) || d1 > d2) return res.status(400).json({ error: 'Periode tidak valid' });
+  try {
+    const mentah = []; for (const [x, y] of bulanan(d1, d2)) mentah.push(...await lapHalaman(a, jenis, x, y));
+    const peta = {}; const baris = LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
+    const rows = jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris);
+    kirimJson(req, res, { rows, baris: jenis === 'pindah' ? undefined : LAP.penawaranBaris(baris), peta, mentah: mentah.length, contoh: req.query.cek === '1' ? mentah.slice(0, 2) : undefined, period: PERIOD_OK.get(jenis + '|' + hostOf(a.base)) ?? null });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+app.use((err, req, res, next) => { res.status(500).json({ error: err.message || String(err) }); });
+
+// ---- menyalakan server ----
+let srv = null;
+function dengar(host, lan, onFail) {
+  const s2 = app.listen(PORT, host);
+  s2.once('listening', () => { srv = s2; HOST = host; LAN_ON = lan; LAN_ERR = ''; module.exports.srv = s2; console.log(`Zahir Sales Dashboard v${APP_VERSION} berjalan di http://localhost:${PORT}  (${host === '127.0.0.1' ? 'hanya komputer ini' : 'komputer lain di jaringan diizinkan'}, data: ${DATA_DIR})`); });
+  s2.once('error', e => { LAN_ERR = e.code === 'EADDRINUSE' ? `Port ${PORT} sudah dipakai program lain.` : 'Gagal mendengar di ' + host + ': ' + e.message; console.error(LAN_ERR); if (onFail) onFail(e); });
+  return s2;
+}
+// ganti alamat dengar tanpa jalan ulang; bila gagal, kembali ke alamat lama supaya aplikasi tidak pernah tanpa listener
+function dengarUlang(host, lan) {
+  const lama = { host: HOST, lan: LAN_ON }; const prev = srv; if (!prev) return;
+  try { prev.closeIdleConnections?.(); } catch {}
+  prev.close(() => dengar(host, lan, () => { saveSettings({ ...loadSettings(), lan: lama.lan }); dengar(lama.host, lama.lan); }));
+  setTimeout(() => { try { prev.closeAllConnections?.(); } catch {} }, 1500);
+}
+const bukaBrowser = () => { if (process.platform === 'win32') { try { require('child_process').exec(`start "" "http://localhost:${PORT}"`); } catch {} } };
+function mulai() {
+  return dengar(HOST, LAN_ON, async e => {
+    if (e.code === 'EADDRINUSE' && IS_PKG) {   // Zahir Sales Dashboard sudah berjalan → cukup buka browser
+      try { const r = await fetch(`http://127.0.0.1:${PORT}/version`); const j = await r.json(); if (j && j.version) { bukaBrowser(); process.exit(0); } } catch {}
+    }
+    if (!IS_DESKTOP) { if (e.code === 'EADDRINUSE') console.error(`Jalankan di port lain, mis.:  set PORT=3511 && ZahirSalesDashboard.exe`); process.exit(1); }
+  });
+}
+if (require.main === module || IS_PKG) {
+  const s0 = mulai(); s0.once('listening', () => { if (IS_PKG && process.env.OPEN_BROWSER !== '0') bukaBrowser(); });
+}
+module.exports = app;
+module.exports.mulai = mulai;
+module.exports.PORT = PORT;

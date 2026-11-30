@@ -1,0 +1,77 @@
+{
+  "name": "zahir-sales-dashboard",
+  "version": "1.5.1",
+  "author": "PT Zahir Internasional",
+  "description": "Zahir Sales Dashboard - penawaran harga, top 15 pelanggan/barang per salesman, barang diminta (pindah gudang) dari laporan API Zahir",
+  "main": "desktop/main.js",
+  "bin": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "desktop": "electron .",
+    "build:win": "node scripts/build.js win",
+    "build:linux": "node scripts/build.js linux",
+    "build:desktop": "node scripts/build-desktop.js nsis",
+    "build:desktop:portable": "node scripts/build-desktop.js portable"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^5.16.1",
+    "electron": "^44.7.0",
+    "electron-builder": "^26.15.3",
+    "resedit": "^2.0.3"
+  },
+  "overrides": {
+    "uuid": "^11.1.0"
+  },
+  "build": {
+    "appId": "com.zahir.salesdashboard",
+    "productName": "Zahir Sales Dashboard",
+    "copyright": "PT Zahir Internasional",
+    "directories": {
+      "output": "dist/desktop",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**",
+      "server.js",
+      "laporan.js",
+      "public/**",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "desktop/icons/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "ZahirSalesDashboard-Setup-${version}.${ext}",
+      "legalTrademarks": "Zahir Sales Dashboard"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Zahir Sales Dashboard",
+      "artifactName": "ZahirSalesDashboard-Setup-${version}.${ext}",
+      "language": "1057",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "ZahirSalesDashboard-Portable-${version}.${ext}"
+    },
+    "electronLanguages": [
+      "id",
+      "en-US"
+    ]
+  }
+}
