@@ -113,20 +113,22 @@
 
     <!-- filter global -->
     <div class="filters" id="filters">
-      <label class="f"><span>Periode</span>
+      <label class="f" title="Periode"><span class="sr">Periode</span>
         <select id="fPeriode">
           <option value="bulan">Bulan ini</option><option value="bulanlalu">Bulan lalu</option><option value="3bulan">3 bulan terakhir</option>
           <option value="tahun" selected>Tahun ini</option><option value="tahunlalu">Tahun lalu</option><option value="12bulan">12 bulan terakhir</option><option value="kustom">Pilih tanggal…</option>
         </select></label>
-      <label class="f hide" id="fKustom"><span>Dari – sampai</span><span class="dd"><input type="date" id="fDari"><input type="date" id="fSampai"></span></label>
-      <label class="f" id="fSalesW"><span>Salesman</span><select id="fSales"><option value="">Semua salesman</option></select></label>
-      <label class="f"><span id="fAreaLbl">Area</span><select id="fArea"><option value="">Semua area</option></select></label>
-      <label class="f hide" id="fGudangW"><span>Gudang</span><select id="fGudang"><option value="">Semua gudang</option></select></label>
-      <button class="btn" id="btnMuat" type="button" title="Ambil ulang data dari Zahir"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg>Muat ulang</button>
-      <label class="f-auto"><input type="checkbox" id="fAuto" checked><span>Auto refresh 10 detik</span></label>
-      <span class="f-info" id="fInfo"></span>
-      <span class="f-auto" id="autoInfo" role="status"></span>
+      <label class="f hide" id="fKustom"><span class="sr">Dari – sampai</span><span class="dd"><input type="date" id="fDari" aria-label="Dari tanggal"><input type="date" id="fSampai" aria-label="Sampai tanggal"></span></label>
+      <label class="f" id="fSalesW" title="Salesman"><span class="sr">Salesman</span><select id="fSales"><option value="">Semua salesman</option></select></label>
+      <label class="f"><span class="sr" id="fAreaLbl">Area</span><select id="fArea"><option value="">Semua area</option></select></label>
+      <label class="f hide" id="fGudangW" title="Gudang tujuan"><span class="sr">Gudang</span><select id="fGudang"><option value="">Semua gudang</option></select></label>
+      <div class="f-aksi">
+        <button class="btn" id="btnBanding" type="button" aria-pressed="false" title="Tampilkan persen naik/turun dibanding periode sebelumnya yang setara">Bandingkan</button>
+        <label class="f-auto" title="Data bulan berjalan diambil tiap 3 detik; seluruh periode tiap 5 menit"><input type="checkbox" id="fAuto" checked><span>Auto 3 dtk</span></label>
+        <button class="btn ikon" id="btnMuat" type="button" title="Muat ulang data dari Zahir" aria-label="Muat ulang"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg></button>
+      </div>
     </div>
+    <div class="f-ket"><span id="fInfo"></span><span id="autoInfo"></span></div>
 
     <div class="banner hide" id="banner"></div>
 

@@ -204,11 +204,84 @@ function periode() {
   if (v === 'kustom') { const a = $('#fDari').value, b = $('#fSampai').value; if (a && b && a <= b) return { dari: a, sampai: b }; }
   return { dari: `${y}-01-01`, sampai: `${y}-12-31` };
 }
-const CACHE = new Map();
+// ---- perbandingan periode ----
+// Periode yang masih berjalan dibandingkan sampai tanggal yang setara (mis. 1 Jan–hari ini vs 1 Jan–tanggal sama tahun lalu).
+let BANDING = L.get('banding') === '1', LALU = null;
+const UMUR_LALU = 5 * 60 * 1000;   // data pembanding jarang berubah, jadi tidak diambil ulang di tiap putaran auto refresh
+const dariYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const akhirBulan = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+const geserHari = (s, n) => { const d = dariYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+// geser n bulan; tanggal yang tidak ada di bulan tujuan dijepit ke akhir bulan. ujung=true: akhir bulan tetap menjadi akhir bulan
+function geserBulan(s, n, ujung) {
+  const d = dariYmd(s), t = new Date(d.getFullYear(), d.getMonth() + n, 1), maks = akhirBulan(t);
+  t.setDate(ujung && d.getDate() === akhirBulan(d) ? maks : Math.min(d.getDate(), maks)); return ymd(t);
+}
+function pembanding() {
+  const { dari, sampai } = periode(), v = $('#fPeriode').value, hariIni = ymd(new Date());
+  if (dari > hariIni) return null;
+  const akhir = sampai < hariIni ? sampai : hariIni;
+  let bulan = { bulan: 1, bulanlalu: 1, '3bulan': 3, '12bulan': 12, tahun: 12, tahunlalu: 12 }[v];
+  if (v === 'kustom') {
+    const a = dariYmd(dari), b = dariYmd(sampai);
+    if (a.getDate() === 1 && b.getDate() === akhirBulan(b)) bulan = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1;
+  }
+  if (bulan) return { akhir, dari: geserBulan(dari, -bulan), sampai: geserBulan(akhir, -bulan, true), maju: t => geserBulan(t, bulan) };
+  // rentang bebas: dibandingkan dengan rentang sama panjang tepat sebelumnya
+  const n = Math.round((dariYmd(sampai) - dariYmd(dari)) / 864e5) + 1;
+  return { akhir, dari: geserHari(dari, -n), sampai: geserHari(akhir, -n), maju: t => geserHari(t, n) };
+}
+const kunciLalu = (h, p) => [coKey(), h.cq, p.dari, p.sampai].join('|');
+// data pembanding yang cocok dengan halaman + periode yang sedang tampil
+function dataLalu() { const p = BANDING && HAL && pembanding(); return p && LALU && LALU.key === kunciLalu(HAL, p) ? { ...LALU, p } : null; }
+// ambil data pembanding bila belum ada / sudah lama; mengembalikan true bila tampilan perlu digambar ulang
+async function muatLalu(h) {
+  const p = BANDING && pembanding(); if (!p) return false;
+  const key = kunciLalu(h, p), lama = LALU && LALU.key === key ? LALU : null;
+  if (lama && Date.now() - lama.at < UMUR_LALU) return false;
+  try {
+    const j = await api(`/laporan/${h.cq.slice(4)}?dari=${p.dari}&sampai=${p.sampai}`);
+    const rows = (h.pilih ? j[h.pilih] : j.rows) || [], sidik = JSON.stringify(rows);
+    LALU = { key, rows, sidik, at: Date.now() };
+    return !lama || lama.sidik !== sidik;
+  } catch (e) {
+    const ulang = Date.now() - UMUR_LALU + 30000;   // coba lagi 30 detik kemudian
+    if (lama && !lama.gagal) { lama.at = ulang; return false; }
+    LALU = { key, rows: [], gagal: e.message, at: ulang }; return !lama;
+  }
+}
+function infoPeriode() {
+  const { dari, sampai } = periode(); let t = `${tgl(dari)} – ${tgl(sampai)}`;
+  if (BANDING) {
+    const p = pembanding(), d = dataLalu();
+    if (!p) t += ' · periode belum berjalan, tidak ada pembanding';
+    else t += ` · dibandingkan: ${tgl(dari)} – ${tgl(p.akhir)} vs ${tgl(p.dari)} – ${tgl(p.sampai)}` + (!d ? ' (mengambil…)' : d.gagal ? ` (pembanding gagal diambil: ${d.gagal})` : '');
+  }
+  $('#fInfo').textContent = t;
+}
+// persen naik/turun. poin=true untuk nilai yang sudah berupa persen (selisih dalam poin)
+function delta(kini, lalu, poin) {
+  const f = v => Math.abs(v).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  if (kini == null || lalu == null || (!poin && !lalu && kini)) return { cls: 'tetap', teks: '— tanpa pembanding' };
+  const s = poin ? kini - lalu : lalu ? (kini - lalu) / Math.abs(lalu) * 100 : 0;
+  if (Math.abs(s) < 0.05) return { cls: 'tetap', teks: '● tetap' };
+  return { cls: s > 0 ? 'naik' : 'turun', teks: `${s > 0 ? '▲ naik' : '▼ turun'} ${f(s)}${poin ? ' poin' : '%'}` };
+}
+// pembuat baris perbandingan untuk kartu: hitung(rows) dijalankan pada periode ini (dipotong sampai tanggal setara) dan periode pembanding
+function banding(rows, opsiSaring) {
+  const d = dataLalu(); if (!d || d.gagal) return () => '';
+  const kini = rows.filter(r => r.tanggal <= d.p.akhir), lalu = saring(d.rows, opsiSaring);
+  return (hitung, fmt, poin) => { const a = hitung(kini), b = hitung(lalu), x = delta(a, b, poin);
+    return `<div class="dl" title="${esc(`Periode ini: ${a == null ? '—' : fmt(a)} · pembanding: ${b == null ? '—' : fmt(b)}`)}"><em class="delta ${x.cls}">${esc(x.teks)}</em> dari ${esc(b == null ? '—' : fmt(b))}</div>`; };
+}
+const jumlah = k => rr => rr.reduce((s, r) => s + num(r[k]), 0);
+const banyak = f => rr => new Set(rr.map(f)).size;
+
+const CACHE = new Map(), WAKTU_PENUH = new Map();   // kapan seluruh periode terakhir diambil
 // sumber 'lap:<jenis>' = laporan API Zahir; selain itu custom query
 function ambil(name) {
   const { dari, sampai } = periode(); const key = [coKey(), name, dari, sampai].join('|');
   const url = name.startsWith('lap:') ? `/laporan/${name.slice(4)}?dari=${dari}&sampai=${sampai}` : `/data/${name}?dari=${dari}&sampai=${sampai}`;
+  if (!CACHE.has(key)) WAKTU_PENUH.set(key, Date.now());
   if (!CACHE.has(key)) CACHE.set(key, api(url).catch(e => { CACHE.delete(key); throw e; }));
   return CACHE.get(key);
 }
@@ -217,7 +290,7 @@ function ambil(name) {
 // kartu KPI: ikon + nilai + keterangan; o.spark = deret per bulan/hari (garis kecil), o.hero = kartu utama yang lebih lebar
 const kpi = (label, nilai, sub, full, o = {}) => `<div class="kpi${o.hero ? ' utama' : ''}" style="--k:${o.warna || '#1B74B5'}">
   <div class="kh"><span class="ki">${ikonK(o.ikon)}</span><span class="kl">${esc(label)}</span></div>
-  <b${full ? ` title="${esc(full)}"` : ''}>${esc(nilai)}</b>${sub ? `<small>${sub}</small>` : ''}${o.spark ? `<div class="ks">${spark(o.spark, o.hero ? '#ffffff' : (o.warna || '#1B74B5'), o.hero ? 64 : 40)}</div>` : ''}</div>`;
+  <b${full ? ` title="${esc(full)}"` : ''}>${esc(nilai)}</b>${o.banding || ''}${sub ? `<small>${sub}</small>` : ''}${o.spark ? `<div class="ks">${spark(o.spark, o.hero ? '#ffffff' : (o.warna || '#1B74B5'), o.hero ? 64 : 40)}</div>` : ''}</div>`;
 // grafik batang horizontal (HTML): klik batang → callback(key)
 // ---- grafik ----
 // palet kategori (urutan dipakai donut & seri); dipilih agar tetap terbedakan dan cocok dengan biru Zahir
@@ -285,13 +358,23 @@ const IK = {
 };
 const ikonK = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${IK[k] || IK.dok}</svg>`;
 // tren per bulan (atau per hari bila periode ≤ 45 hari): area halus bergradasi + titik bertooltip
-function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 'Nilai', hitung } = {}) {
+function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 'Nilai', hitung, nilaiLalu = nilaiFn, rowsLalu } = {}) {
   const E = ember(), harian = E.harian, kunci = E.kunci, ember_ = E.keys; const ember2 = ember_;
   const nilai = new Map(ember2.map(k => [k, 0])), jml = new Map(ember2.map(k => [k, new Set()]));
-  for (const r of rows) { const k = kunci(r.tanggal); if (!nilai.has(k)) continue; nilai.set(k, nilai.get(k) + nilaiFn(r)); if (hitung) jml.get(k).add(hitung(r)); }
-  const vals = ember2.map(k => nilai.get(k)); if (!vals.some(v => v)) return '<div class="empty">Tidak ada data pada periode ini.</div>';
+  const d0 = rowsLalu ? dataLalu() : null, cmp = d0 && !d0.gagal ? d0 : null;
+  let totKini = 0, totLalu = 0;
+  for (const r of rows) { const k = kunci(r.tanggal); if (!nilai.has(k)) continue; const v = nilaiFn(r); nilai.set(k, nilai.get(k) + v); if (cmp && r.tanggal <= cmp.p.akhir) totKini += v; if (hitung) jml.get(k).add(hitung(r)); }
+  const vals = ember2.map(k => nilai.get(k));
+  // deret pembanding: tanggalnya digeser ke sumbu periode ini; hanya sampai tanggal setara
+  let lalu = null;
+  if (cmp) {
+    const m = new Map(ember2.map(k => [k, 0]));
+    for (const r of rowsLalu) { const k = kunci(cmp.p.maju(r.tanggal)); if (!m.has(k)) continue; const v = nilaiLalu(r); m.set(k, m.get(k) + v); totLalu += v; }
+    lalu = ember2.map(k => k <= kunci(cmp.p.akhir) ? m.get(k) : null);
+  }
+  if (!vals.some(v => v) && !(lalu && lalu.some(v => v))) return '<div class="empty">Tidak ada data pada periode ini.</div>';
   const W = Math.max(320, (document.querySelector('#cT .card-b') || {}).clientWidth - 40 || 760), H = 230, pl = 56, pr = 14, pt = GRAFIK === 'bar' ? 30 : 14, pb = 30, iw = W - pl - pr, ih = H - pt - pb;
-  const maks = (() => { const m = Math.max(...vals, 1); const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; })();
+  const maks = (() => { const m = Math.max(...vals, ...(lalu || []).map(v => v || 0), 1); const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; })();
   const bar = GRAFIK === 'bar', gl = GRAFIK === 'line', nE = ember2.length;
   const X = i => nE === 1 ? pl + iw / 2 : bar ? pl + (i + .5) * iw / nE : pl + i / (nE - 1) * iw, Y = v => pt + ih - v / maks * ih;
   const pts = vals.map((v, i) => [X(i), Y(v)]);
@@ -307,15 +390,17 @@ function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 
   const lbl = k => harian ? String(+k.slice(8)) + (k.slice(8) === '01' || k === ember2[0] ? ' ' + BLN[+k.slice(5, 7) - 1] : '') : BLN[+k.slice(5, 7) - 1] + (k.endsWith('-01') || k === ember2[0] ? ' ' + k.slice(2, 4) : '');
   const xs = ember2.map((k, i) => i % langkah ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(lbl(k))}</text>`).join('');
   const lebar = bar ? iw / Math.max(1, nE) : iw / Math.max(1, nE - 1), bw2 = Math.min(44, lebar * .62);
-  const hit = ember2.map((k, i) => `<g class="pt" data-tip="${esc(tipHtml(harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), [[label, full(vals[i])], ...(hitung ? [['Dokumen', n0(jml.get(k).size)]] : [])]))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide"/>${bar ? (vals[i] > 0 ? `<rect class="bb" x="${X(i) - bw2 / 2}" y="${Y(vals[i])}" width="${bw2}" height="${Math.max(1, pt + ih - Y(vals[i]))}" rx="${Math.min(6, bw2 / 2)}" fill="url(#${gid}b)" style="--d:${Math.min(i, 24) * 18}ms"/>` : '') : `<circle cx="${X(i)}" cy="${Y(vals[i])}" r="4.5"/>`}</g>`).join('');
+  const hit = ember2.map((k, i) => `<g class="pt" data-tip="${esc(tipHtml(harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), [[label, full(vals[i])], ...(lalu && lalu[i] != null ? [['Pembanding', full(lalu[i])], ['Perubahan', delta(vals[i], lalu[i]).teks]] : []), ...(hitung ? [['Dokumen', n0(jml.get(k).size)]] : [])]))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide"/>${bar ? (vals[i] > 0 ? `<rect class="bb" x="${X(i) - bw2 / 2}" y="${Y(vals[i])}" width="${bw2}" height="${Math.max(1, pt + ih - Y(vals[i]))}" rx="${Math.min(6, bw2 / 2)}" fill="url(#${gid}b)" style="--d:${Math.min(i, 24) * 18}ms"/>` : '') : `<circle cx="${X(i)}" cy="${Y(vals[i])}" r="4.5"/>`}</g>`).join('');
   const puncak = vals.indexOf(Math.max(...vals));
   // kolom tipis jumlah dokumen (skala sendiri, tanpa sumbu) di belakang garis nilai
   const cnt = hitung && !bar ? ember2.map(k => jml.get(k).size) : null, cmax = cnt ? Math.max(...cnt, 1) : 1, bw = Math.min(26, iw / Math.max(1, ember2.length) * .46);
   const kol = cnt ? cnt.map((c, i) => c ? `<rect class="kol" x="${X(i) - bw / 2}" y="${pt + ih - c / cmax * ih * .55}" width="${bw}" height="${c / cmax * ih * .55}" rx="${Math.min(5, bw / 2)}"/>` : '').join('') : '';
-  const leg = `<div class="leg"><span>${bar ? `<i class="bb" style="background:${warna}"></i>` : `<i class="l" style="background:${warna}"></i>`}${esc(label)}</span>${cnt ? '<span><i class="b"></i>Jumlah dokumen</span>' : ''}</div>`;
+  const leg = `<div class="leg"><span>${bar ? `<i class="bb" style="background:${warna}"></i>` : `<i class="l" style="background:${warna}"></i>`}${esc(label)}</span>${cnt ? '<span><i class="b"></i>Jumlah dokumen</span>' : ''}${lalu ? `<span><i class="p"></i>Periode pembanding</span><span><em class="delta ${delta(totKini, totLalu).cls}">${esc(delta(totKini, totLalu).teks)}</em></span>` : ''}</div>`;
+  const ptL = lalu ? lalu.map((v, i) => v == null ? null : [X(i), Y(v)]).filter(Boolean) : [];
+  const garisL = ptL.length ? `<path class="lalu" d="${halus(ptL)}"/>${ptL.map(q => `<circle class="lalu-t" cx="${q[0]}" cy="${q[1]}" r="2.4"/>`).join('')}` : '';
   return leg + `<svg class="tren" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="--c:${warna}"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${warna}" stop-opacity=".28"/><stop offset="1" stop-color="${warna}" stop-opacity="0"/></linearGradient><linearGradient id="${gid}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${warna}"/><stop offset="1" stop-color="${warna}" stop-opacity=".62"/></linearGradient></defs>
     <g class="ax">${ax}${xs}</g><g class="kols">${kol}</g>${bar ? '' : `${gl ? '' : `<path d="${area}" fill="url(#${gid})" class="ar"/>`}<path d="${garis}" class="ln" pathLength="1"/>${gl ? `<g class="dots">${pts.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="3.4"/>`).join('')}</g>` : ''}`}
-    <g class="pk">${bar ? '' : `<circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/>`}<text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${bar ? pts[puncak][1] - 8 : Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
+    ${garisL}<g class="pk">${bar ? '' : `<circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/>`}<text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${bar ? pts[puncak][1] - 8 : Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
 }
 function ikatBars(el, klik) { if (!klik) return; el.querySelectorAll('[data-k]').forEach(li => { li.onclick = () => klik(li.dataset.k); li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klik(li.dataset.k); } }; }); }
 const card = (id, judul, sub, tools = '', cls = '') => `<div class="card${cls ? ' ' + cls : ''}" id="${id}"><div class="card-h"><div><h3>${esc(judul)}</h3>${sub ? `<p class="muted small">${sub}</p>` : ''}</div>${tools}</div><div class="card-b"></div></div>`;
@@ -396,7 +481,7 @@ function saring(rows, { sales = true, gudang = null } = {}) {
 ['#fSales', '#fArea', '#fGudang'].forEach(x => $(x).addEventListener('change', () => gambarUlang()));
 $('#fPeriode').addEventListener('change', () => { $('#fKustom').classList.toggle('hide', $('#fPeriode').value !== 'kustom'); if ($('#fPeriode').value === 'kustom' && !$('#fDari').value) { const p = periode(); $('#fDari').value = p.dari; $('#fSampai').value = p.sampai; } tampil(); });
 ['#fDari', '#fSampai'].forEach(x => $(x).addEventListener('change', () => { if ($('#fDari').value && $('#fSampai').value) tampil(); }));
-$('#btnMuat').onclick = () => { for (const k of [...CACHE.keys()]) if (k.startsWith(coKey() + '|')) CACHE.delete(k); tampil(); };
+$('#btnMuat').onclick = () => { LALU = null; for (const k of [...CACHE.keys()]) if (k.startsWith(coKey() + '|')) CACHE.delete(k); tampil(); };
 
 // ---- halaman ----
 const PAGES = {
@@ -425,8 +510,8 @@ async function rute() {
 window.addEventListener('hashchange', rute);
 let NOMOR = 0, MEMUAT = false, SIDIK = '', SEGAR = null;
 async function tampil() {
-  if (!HAL) return; const no = ++NOMOR, h = HAL; const { dari, sampai } = periode();
-  $('#fInfo').textContent = `${tgl(dari)} – ${tgl(sampai)}`;
+  if (!HAL) return; const no = ++NOMOR, h = HAL;
+  infoPeriode();
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
   MEMUAT = true; SIDIK = '';
@@ -434,7 +519,11 @@ async function tampil() {
     // tunggu auto refresh yang masih berjalan, supaya permintaan ke Zahir tidak paralel
     if (SEGAR) await SEGAR; if (no !== NOMOR) return;
     const j = await ambil(h.cq); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
-    pasangData(h, rows); MEMUAT = false;
+    pasangData(h, rows);
+    // pembanding diambil setelah periode ini (berurutan, tidak paralel)
+    const baru = await muatLalu(h); if (no !== NOMOR) return;
+    if (baru) gambarUlang();
+    infoPeriode(); MEMUAT = false;
   } catch (e) {
     if (no !== NOMOR) return;
     MEMUAT = false;
@@ -453,53 +542,86 @@ function pasangData(h, rows) {
 function gambarUlang() { if (HAL && DATA) HAL.render(DATA); }
 
 // ---- auto refresh ----
-// Jeda dihitung SETELAH pengambilan sebelumnya selesai, jadi permintaan tidak menumpuk. Layar hanya digambar ulang bila data berubah.
-const JEDA_AUTO = 10000;
+// Tiap putaran hanya BULAN BERJALAN yang diambil lalu digabung dengan data yang sudah ada; seluruh periode diambil ulang tiap 5 menit.
+// Jeda dihitung SETELAH pengambilan selesai (permintaan tidak menumpuk), memanjang bila Zahir lambat atau error.
+const JEDA_AUTO = 3000, JEDA_MAKS = 60000, UMUR_PENUH = 5 * 60 * 1000;
+let jeda = JEDA_AUTO;
+// bagian periode yang termasuk bulan berjalan; null bila periode tidak memuat bulan ini
+function rentangBulanIni(dari, sampai, kini = new Date()) {
+  const a = ymd(new Date(kini.getFullYear(), kini.getMonth(), 1)), b = ymd(new Date(kini.getFullYear(), kini.getMonth() + 1, 0));
+  const x = dari > a ? dari : a, y = sampai < b ? sampai : b;
+  return x <= y ? { dari: x, sampai: y } : null;
+}
+// ganti baris pada rentang r dengan yang baru. Dokumen yang tanggalnya dipindah ke rentang ini tidak boleh tercatat dua kali.
+function gabungBaris(lama, baru, r) {
+  const masuk = baru.filter(x => x.tanggal >= r.dari && x.tanggal <= r.sampai), ids = new Set(masuk.map(x => x.transaction_id).filter(Boolean));
+  const sisa = lama.filter(x => !(x.tanggal >= r.dari && x.tanggal <= r.sampai) && !ids.has(x.transaction_id));
+  return [...sisa.filter(x => !(x.tanggal > r.sampai)), ...masuk, ...sisa.filter(x => x.tanggal > r.sampai)];
+}
 const bolehSegar = () => $('#fAuto').checked && !!st.token && !!HAL && !MEMUAT && !document.hidden
   && !$('#app').classList.contains('hide') && !$('#pgDash').classList.contains('hide') && !$$('dialog').some(d => d.open);
 async function segarkan() {
   const no = NOMOR, h = HAL, co = coKey(); const { dari, sampai } = periode(); const key = [co, h.cq, dari, sampai].join('|');
   // hasil dibuang bila selama menunggu pengguna pindah halaman/periode/perusahaan, membuka rincian, atau keluar
   const basi = () => no !== NOMOR || h !== HAL || co !== coKey() || !bolehSegar();
+  const mulai = Date.now();
   try {
-    const j = await api(`/laporan/${h.cq.slice(4)}?dari=${dari}&sampai=${sampai}`);
+    // data awal belum ada / gagal, atau sudah 5 menit → ambil seluruh periode; selain itu cukup bulan berjalan
+    const simpan = SIDIK && CACHE.has(key) ? await CACHE.get(key) : null;
+    const penuh = !simpan || mulai - (WAKTU_PENUH.get(key) || 0) >= UMUR_PENUH;
+    const r = penuh ? { dari, sampai } : rentangBulanIni(dari, sampai);
+    if (!r) {   // periode lampau: tidak ada yang perlu diambil sampai jadwal penuh; pembanding tetap diperiksa
+      if (await muatLalu(h) && !basi()) { gambarUlang(); infoPeriode(); }
+      jeda = JEDA_AUTO; return;
+    }
+    let j = await api(`/laporan/${h.cq.slice(4)}?dari=${r.dari}&sampai=${r.sampai}`);
+    jeda = Math.min(JEDA_MAKS, Math.max(JEDA_AUTO, Date.now() - mulai));
     if (basi()) return;
+    if (penuh) WAKTU_PENUH.set(key, mulai);
+    else { const k = h.pilih || 'rows'; j = { ...simpan, [k]: gabungBaris(simpan[k] || [], j[k] || [], r) }; }
     for (const k of [...CACHE.keys()]) if (k.startsWith(co + '|')) CACHE.delete(k);
     CACHE.set(key, Promise.resolve(j));
     const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
-    if (JSON.stringify(rows) !== SIDIK) {
-      const y = window.scrollY, w = $('.tbl-wrap.rpt'), top = w.scrollTop, kiri = w.scrollLeft;
-      pasangData(h, rows);
-      w.scrollTop = top; w.scrollLeft = kiri; window.scrollTo(0, y);
-    } else banner('');
+    const tetapPosisi = fn => { const y = window.scrollY, w = $('.tbl-wrap.rpt'), top = w.scrollTop, kiri = w.scrollLeft; fn(); w.scrollTop = top; w.scrollLeft = kiri; window.scrollTo(0, y); };
+    if (JSON.stringify(rows) !== SIDIK) tetapPosisi(() => pasangData(h, rows)); else banner('');
+    const baru = await muatLalu(h); if (basi()) return;
+    if (baru) tetapPosisi(gambarUlang);
+    infoPeriode();
     $('#autoInfo').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
   } catch (e) {
-    if (!basi()) $('#autoInfo').textContent = 'Gagal memperbarui, dicoba lagi';
+    jeda = Math.min(JEDA_MAKS, jeda * 2);
+    if (!basi()) $('#autoInfo').textContent = `Gagal memperbarui, dicoba lagi dalam ${Math.round(jeda / 1000)} detik`;
   }
 }
 async function putaranAuto() {
   if (bolehSegar()) { SEGAR = segarkan(); await SEGAR; SEGAR = null; }
-  setTimeout(putaranAuto, JEDA_AUTO);
+  setTimeout(putaranAuto, jeda);
 }
 $('#fAuto').checked = L.get('auto') !== '0';
-$('#fAuto').addEventListener('change', e => { L.set('auto', e.target.checked ? '1' : '0'); $('#autoInfo').textContent = ''; });
+$('#fAuto').addEventListener('change', e => { L.set('auto', e.target.checked ? '1' : '0'); jeda = JEDA_AUTO; $('#autoInfo').textContent = ''; });
 setTimeout(putaranAuto, JEDA_AUTO);
+
+// ---- tombol bandingkan periode (berlaku di semua menu) ----
+const tandaiBanding = () => { $('#btnBanding').setAttribute('aria-pressed', String(BANDING)); $('#btnBanding').classList.toggle('primary', BANDING); };
+$('#btnBanding').onclick = () => { BANDING = !BANDING; L.set('banding', BANDING ? '1' : '0'); tandaiBanding(); tampil(); };
+tandaiBanding();
 
 // 1) Penawaran harga — per salesman × area
 function pgPenawaran(all) {
   const rows = saring(all), A = labelArea();
   const nilai = rows.reduce((s, r) => s + num(r.nilai), 0), pel = new Set(rows.map(r => r.contact_id)).size;
   const st0 = group(rows, r => r.status || '—', (r, k) => ({ k, n: 0 }), (g) => g.n++).sort((a, b) => b.n - a.n).map(g => `${esc(g.k)} ${n0(g.n)}`).join(' · ');
-  $('#kpis').innerHTML = kpi('Nilai penawaran', rpS(nilai), 'sebelum pajak · ' + n0(rows.length) + ' penawaran', rp(nilai), { hero: true, ikon: 'uang', spark: seri(rows, r => num(r.nilai)) })
-    + kpi('Jumlah penawaran', n0(rows.length), st0, '', { ikon: 'dok', warna: '#E8503A', spark: seri(rows, () => 1) })
-    + kpi('Rata-rata per penawaran', rpS(rows.length ? nilai / rows.length : 0), '', rp(rows.length ? nilai / rows.length : 0), { ikon: 'rata', warna: '#2E9E5B' })
-    + kpi('Pelanggan ditawari', n0(pel), new Set(rows.map(salesKey)).size + ' salesman', '', { ikon: 'orang', warna: '#E39B2C' });
+  const B = banding(rows), rata = rr => rr.length ? jumlah('nilai')(rr) / rr.length : 0;
+  $('#kpis').innerHTML = kpi('Nilai penawaran', rpS(nilai), 'sebelum pajak · ' + n0(rows.length) + ' penawaran', rp(nilai), { hero: true, ikon: 'uang', spark: seri(rows, r => num(r.nilai)), banding: B(jumlah('nilai'), rpS) })
+    + kpi('Jumlah penawaran', n0(rows.length), st0, '', { ikon: 'dok', warna: '#E8503A', spark: seri(rows, () => 1), banding: B(rr => rr.length, n0) })
+    + kpi('Rata-rata per penawaran', rpS(rows.length ? nilai / rows.length : 0), '', rp(rows.length ? nilai / rows.length : 0), { ikon: 'rata', warna: '#2E9E5B', banding: B(rata, rpS) })
+    + kpi('Pelanggan ditawari', n0(pel), new Set(rows.map(salesKey)).size + ' salesman', '', { ikon: 'orang', warna: '#E39B2C', banding: B(banyak(r => r.contact_id), n0) });
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   const satuSales = !!$('#fSales').value;
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : 'Semua salesman', pilihGrafik(), 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
     + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
-  $('#cT .card-b').innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id });
+  $('#cT .card-b').innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
   const cd = $('#cD .card-b'); cd.innerHTML = donut(pa, { judulTengah: 'Total' }); ikatBars(cd, k => { $('#fArea').value = k; gambarUlang(); });
   const ca = $('#cA .card-b'); ca.innerHTML = bars(teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), { avatar: 'inisial', klik: k => { $('#fSales').value = k; gambarUlang(); } }); ikatBars(ca, k => { $('#fSales').value = k; gambarUlang(); });
   if (!satuSales) $('#cB .card-b').innerHTML = matriks(rows);
@@ -537,10 +659,11 @@ function pgTopJual(all, jenis) {
   const semua = buat(rows); const t15 = teratas(semua, g => g[metrik]);
   const porsi = t15.reduce((s, g) => s + g.nilai, 0);
   const utama = m => [...m.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]);
-  $('#kpis').innerHTML = kpi(metrik === 'qty' ? 'Qty terjual' : 'Penjualan', metrik === 'qty' ? qf(rows.reduce((s, r) => s + num(r.qty), 0)) : rpS(total), metrik === 'qty' ? rpS(total) + ' penjualan' : 'sebelum pajak', rp(total), { hero: true, ikon: metrik === 'qty' ? 'tumpuk' : 'uang', spark: seri(rows, r => num(metrik === 'qty' ? r.qty : r.nilai)) })
-    + kpi('Faktur', n0(faktur), 'faktur penjualan', '', { ikon: 'dok', warna: '#E8503A', spark: seri(rows, unik(r => r.transaction_id)) })
-    + kpi(isP ? 'Pelanggan membeli' : 'Barang terjual', n0(semua.length), isP ? '' : 'jenis barang', '', { ikon: isP ? 'orang' : 'kotak', warna: '#2E9E5B' })
-    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { ikon: 'persen', warna: '#E39B2C' });
+  const B = banding(rows), porsiTop = rr => { const t = jumlah('nilai')(rr); return t ? teratas(buat(rr), g => g[metrik]).reduce((s, g) => s + g.nilai, 0) / t * 100 : null; };
+  $('#kpis').innerHTML = kpi(metrik === 'qty' ? 'Qty terjual' : 'Penjualan', metrik === 'qty' ? qf(rows.reduce((s, r) => s + num(r.qty), 0)) : rpS(total), metrik === 'qty' ? rpS(total) + ' penjualan' : 'sebelum pajak', rp(total), { hero: true, ikon: metrik === 'qty' ? 'tumpuk' : 'uang', spark: seri(rows, r => num(metrik === 'qty' ? r.qty : r.nilai)), banding: B(jumlah(metrik === 'qty' ? 'qty' : 'nilai'), metrik === 'qty' ? qf : rpS) })
+    + kpi('Faktur', n0(faktur), 'faktur penjualan', '', { ikon: 'dok', warna: '#E8503A', spark: seri(rows, unik(r => r.transaction_id)), banding: B(banyak(r => r.transaction_id), n0) })
+    + kpi(isP ? 'Pelanggan membeli' : 'Barang terjual', n0(semua.length), isP ? '' : 'jenis barang', '', { ikon: isP ? 'orang' : 'kotak', warna: '#2E9E5B', banding: B(banyak(kunci), n0) })
+    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { ikon: 'persen', warna: '#E39B2C', banding: B(porsiTop, v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%', true) });
   const tools = segHtml(jenis + 'Met', isP ? [['nilai', 'Nilai'], ['qty', 'Qty']] : [['qty', 'Qty terjual'], ['nilai', 'Nilai']], metrik);
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: new Set() }), (g, r) => { g.value += num(r.nilai); g.n.add(kunci(r)); });
   $('#charts').innerHTML = card('cA', `Top 15 ${isP ? 'pelanggan' : 'barang'}` + ($('#fSales').value ? ' — ' + $('#fSales').selectedOptions[0].textContent : ''), 'Dari faktur penjualan. Klik batang untuk melihat fakturnya.', tools) + card('cB', 'Porsi penjualan per salesman', 'Klik salesman untuk melihat top 15-nya') + card('cT', metrik === 'qty' ? 'Tren qty terjual' : 'Tren penjualan', 'Per ' + (((new Date(periode().sampai) - new Date(periode().dari)) / 864e5) <= 45 ? 'hari' : 'bulan'), pilihGrafik(), 'span2');
@@ -550,7 +673,7 @@ function pgTopJual(all, jenis) {
   onSeg(jenis + 'Met', v => { VIEW[jenis + 'M'] = v; pgTopJual(all, jenis); });
   const cb = $('#cB .card-b'); const pilihS = k => { $('#fSales').value = k; gambarUlang(); };
   cb.innerHTML = donut(perSales, { judulTengah: 'Penjualan' }); ikatBars(cb, pilihS);
-  $('#cT .card-b').innerHTML = tren(rows, r => num(metrik === 'qty' ? r.qty : r.nilai), metrik === 'qty' ? { fmt: qf, full: v => qf(v) + ' qty', label: 'Qty terjual', warna: '#2E9E5B', hitung: r => r.transaction_id } : { label: 'Penjualan', hitung: r => r.transaction_id });
+  $('#cT .card-b').innerHTML = tren(rows, r => num(metrik === 'qty' ? r.qty : r.nilai), metrik === 'qty' ? { fmt: qf, full: v => qf(v) + ' qty', label: 'Qty terjual', warna: '#2E9E5B', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) } : { label: 'Penjualan', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
   // laporan detail
   const mode = VIEW[jenis] || 'top';
   const opsi = { opts: [['top', 'Top 15'], ['sales', 'Top 15 per salesman'], ['semua', 'Semua']], val: mode, fn: v => { VIEW[jenis] = v; pgTopJual(all, jenis); } };
@@ -594,10 +717,11 @@ function pgTransfer(all) {
   const nilaiM = g => metrik === 'frek' ? g.dok.size : metrik === 'nilai' ? g.nilai : g.qty;
   const semua = buat(rows); const t15 = teratas(semua, nilaiM);
   const dok = new Set(rows.map(r => r.transaction_id)).size, qty = rows.reduce((s, r) => s + num(r.qty), 0), nilai = rows.reduce((s, r) => s + num(r.nilai), 0);
-  $('#kpis').innerHTML = kpi('Permintaan barang', n0(dok), 'dokumen pindah gudang', '', { hero: true, ikon: 'gudang', spark: seri(rows, unik(r => r.transaction_id)) })
-    + kpi('Jenis barang diminta', n0(semua.length), '', '', { ikon: 'kotak', warna: '#E8503A' })
-    + kpi('Total qty', qf(qty), '', '', { ikon: 'tumpuk', warna: '#2E9E5B', spark: seri(rows, r => num(r.qty)) })
-    + (adaNilai ? kpi('Nilai', rpS(nilai), '', rp(nilai), { ikon: 'uang', warna: '#E39B2C' }) : kpi('Gudang tujuan', n0(new Set(rows.map(r => r.warehouse_id)).size), '', '', { ikon: 'gudang', warna: '#E39B2C' }));
+  const opsiS = { sales: false, gudang: r => r.warehouse_id || TANPA }, B = banding(rows, opsiS), rowsLalu = saring(dataLalu()?.rows || [], opsiS);
+  $('#kpis').innerHTML = kpi('Permintaan barang', n0(dok), 'dokumen pindah gudang', '', { hero: true, ikon: 'gudang', spark: seri(rows, unik(r => r.transaction_id)), banding: B(banyak(r => r.transaction_id), n0) })
+    + kpi('Jenis barang diminta', n0(semua.length), '', '', { ikon: 'kotak', warna: '#E8503A', banding: B(banyak(r => r.product_id || TANPA), n0) })
+    + kpi('Total qty', qf(qty), '', '', { ikon: 'tumpuk', warna: '#2E9E5B', spark: seri(rows, r => num(r.qty)), banding: B(jumlah('qty'), qf) })
+    + (adaNilai ? kpi('Nilai', rpS(nilai), '', rp(nilai), { ikon: 'uang', warna: '#E39B2C', banding: B(jumlah('nilai'), rpS) }) : kpi('Gudang tujuan', n0(new Set(rows.map(r => r.warehouse_id)).size), '', '', { ikon: 'gudang', warna: '#E39B2C', banding: B(banyak(r => r.warehouse_id), n0) }));
   const opsiM = [['frek', 'Frekuensi'], ['qty', 'Qty'], ...(adaNilai ? [['nilai', 'Nilai']] : [])];
   const perGd = group(rows, r => r.warehouse_id || TANPA, r => ({ key: r.warehouse_id || TANPA, label: r.nama_gudang || '(tanpa gudang)', value: 0, dok: new Set(), qty: 0 }), (g, r) => { g.qty += num(r.qty); g.dok.add(r.transaction_id); });
   perGd.forEach(g => g.value = metrik === 'frek' ? g.dok.size : g.qty);
@@ -608,8 +732,8 @@ function pgTransfer(all) {
   const ca = $('#cA .card-b'); ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, g.satuan].filter(Boolean).join(' · '), value: nilaiM(g) })), { fmt, full, warna: 'var(--green)', avatar: 'kotak', porsi: metrik !== 'frek', totalSemua: metrik === 'qty' ? qty : metrik === 'nilai' ? nilai : 0 }); ikatBars(ca, lihat);
   onSeg(jenis + 'Met', v => { VIEW[jenis + 'M'] = v; pgTransfer(all); });
   const cb = $('#cB .card-b'); cb.innerHTML = donut(perGd, { fmt: metrik === 'frek' ? n0 : qf, full: metrik === 'frek' ? v => n0(v) + ' dokumen' : v => qf(v) + ' qty', judulTengah: metrik === 'frek' ? 'Dokumen' : 'Qty' });
-  { const dokBln = new Set(); $('#cT .card-b').innerHTML = metrik === 'qty' ? tren(rows, r => num(r.qty), { fmt: qf, full: v => qf(v) + ' qty', label: 'Qty diminta', warna: '#2E9E5B', hitung: r => r.transaction_id })
-    : tren(rows, r => { const k = r.transaction_id; if (dokBln.has(k)) return 0; dokBln.add(k); return 1; }, { fmt: n0, full: v => n0(v) + ' dokumen', label: 'Permintaan', warna: '#2E9E5B' }); }
+  { const dokBln = new Set(); $('#cT .card-b').innerHTML = metrik === 'qty' ? tren(rows, r => num(r.qty), { fmt: qf, full: v => qf(v) + ' qty', label: 'Qty diminta', warna: '#2E9E5B', hitung: r => r.transaction_id, rowsLalu })
+    : tren(rows, r => { const k = r.transaction_id; if (dokBln.has(k)) return 0; dokBln.add(k); return 1; }, { fmt: n0, full: v => n0(v) + ' dokumen', label: 'Permintaan', warna: '#2E9E5B', rowsLalu, nilaiLalu: unik(r => r.transaction_id) }); }
   ikatBars(cb, k => { $('#fGudang').value = k; gambarUlang(); });
   const mode = VIEW[jenis] || 'top';
   const opsi = { opts: [['top', 'Top 15'], ['gudang', 'Top 15 per gudang'], ['semua', 'Semua']], val: mode, fn: v => { VIEW[jenis] = v; pgTransfer(all); } };
