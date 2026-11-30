@@ -6,7 +6,7 @@
 
 const LAPORAN = {
   // bukan API laporan: filter tanggalnya belum terverifikasi, jadi hasil disaring ulang di sini (lihat saringPeriode)
-  penawaran: { ep: '/api/v2/sales_quotations_detail', query: {}, period: [null], saringUlang: true },
+  penawaran: { ep: '/api/v2/sales_quotations', query: {}, period: [null], saringUlang: true },
   penjualan: { ep: '/api/v2/reports/sales_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   pindah: { ep: '/api/v2/reports/inventory_transfer_detail', query: {}, period: ['daily', null] },
 };
