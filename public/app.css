@@ -1,4 +1,4 @@
-/* Zahir Sales Dashboard — mengikuti tampilan Zahir ERP (sidebar biru, kanvas abu muda, tile pastel dengan ikon berwarna). Font dibawa sendiri: aplikasi tetap rapi tanpa internet. */
+/* Dynamic Dashboard — mengikuti tampilan Zahir ERP (sidebar biru, kanvas abu muda, tile pastel dengan ikon berwarna). Font dibawa sendiri: aplikasi tetap rapi tanpa internet. */
 @font-face{font-family:"Nunito";font-style:normal;font-weight:300;font-display:swap;src:url(fonts/nunito-latin-300-normal.woff2) format("woff2")}
 @font-face{font-family:"Nunito";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/nunito-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"Nunito";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/nunito-latin-500-normal.woff2) format("woff2")}
@@ -78,7 +78,7 @@ input:focus{outline:none;border-color:#66A8DD;box-shadow:0 0 0 3px rgba(27,116,1
 .side-head{display:flex;align-items:center;justify-content:space-between;height:84px;padding:0 14px 0 24px;border-bottom:1px solid var(--side-line);background:var(--side)}
 .brand{display:flex;align-items:center;gap:8px;color:#fff;text-decoration:none}
 .brand img{height:30px;filter:brightness(0) invert(1)}
-.brand span{font-size:23px;font-weight:300;letter-spacing:.3px}
+.brand span{font-size:16px;white-space:nowrap;font-weight:300;letter-spacing:.3px}
 .side-toggle svg{width:22px;height:22px}
 .side .icon-btn:hover{background:rgba(255,255,255,.12)}
 .side-nav{flex:1;padding:16px 12px;overflow:auto}

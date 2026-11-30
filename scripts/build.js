@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
 const os = process.argv[2] || 'win'; const root = path.join(__dirname, '..'); const stage = path.join(root, 'dist', '.stage');
 const target = os === 'win' ? 'node18-win-x64' : os === 'mac' ? 'node18-macos-x64' : 'node18-linux-x64';
-const outName = os === 'win' ? 'ZahirSalesDashboard.exe' : 'zahir-sales-dashboard'; const out = path.join(root, 'dist', os, outName);
+const outName = os === 'win' ? 'DynamicDashboard.exe' : 'dynamic-dashboard'; const out = path.join(root, 'dist', os, outName);
 fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(stage, { recursive: true });
 fs.writeFileSync(path.join(stage, 'build-id.json'), JSON.stringify({ id: new Date().toISOString().slice(0, 16).replace('T', ' ') }));
 for (const f of ['server.js', 'laporan.js', 'package.json', 'package-lock.json']) if (fs.existsSync(path.join(root, f))) fs.copyFileSync(path.join(root, f), path.join(stage, f));

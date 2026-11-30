@@ -1,4 +1,4 @@
-// Zahir Sales Dashboard — dasbor penawaran, top pelanggan/barang per salesman, sample & permintaan barang (pindah gudang).
+// Dynamic Dashboard — dasbor penawaran, top pelanggan/barang per salesman, sample & permintaan barang (pindah gudang).
 // Data dari laporan API Zahir (sales_quotation_detail, inventory_transfer_detail). Read-only terhadap data Zahir.
 // Proxy tipis: token & alamat server disimpan di browser (sessionStorage) dan dikirim per permintaan.
 'use strict';
@@ -340,7 +340,7 @@ app.use((err, req, res, next) => { res.status(500).json({ error: err.message || 
 let srv = null;
 function dengar(host, lan, onFail) {
   const s2 = app.listen(PORT, host);
-  s2.once('listening', () => { srv = s2; HOST = host; LAN_ON = lan; LAN_ERR = ''; module.exports.srv = s2; console.log(`Zahir Sales Dashboard v${APP_VERSION} berjalan di http://localhost:${PORT}  (${host === '127.0.0.1' ? 'hanya komputer ini' : 'komputer lain di jaringan diizinkan'}, data: ${DATA_DIR})`); });
+  s2.once('listening', () => { srv = s2; HOST = host; LAN_ON = lan; LAN_ERR = ''; module.exports.srv = s2; console.log(`Dynamic Dashboard v${APP_VERSION} berjalan di http://localhost:${PORT}  (${host === '127.0.0.1' ? 'hanya komputer ini' : 'komputer lain di jaringan diizinkan'}, data: ${DATA_DIR})`); });
   s2.once('error', e => { LAN_ERR = e.code === 'EADDRINUSE' ? `Port ${PORT} sudah dipakai program lain.` : 'Gagal mendengar di ' + host + ': ' + e.message; console.error(LAN_ERR); if (onFail) onFail(e); });
   return s2;
 }
@@ -354,10 +354,10 @@ function dengarUlang(host, lan) {
 const bukaBrowser = () => { if (process.platform === 'win32') { try { require('child_process').exec(`start "" "http://localhost:${PORT}"`); } catch {} } };
 function mulai() {
   return dengar(HOST, LAN_ON, async e => {
-    if (e.code === 'EADDRINUSE' && IS_PKG) {   // Zahir Sales Dashboard sudah berjalan → cukup buka browser
+    if (e.code === 'EADDRINUSE' && IS_PKG) {   // Dynamic Dashboard sudah berjalan → cukup buka browser
       try { const r = await fetch(`http://127.0.0.1:${PORT}/version`); const j = await r.json(); if (j && j.version) { bukaBrowser(); process.exit(0); } } catch {}
     }
-    if (!IS_DESKTOP) { if (e.code === 'EADDRINUSE') console.error(`Jalankan di port lain, mis.:  set PORT=3511 && ZahirSalesDashboard.exe`); process.exit(1); }
+    if (!IS_DESKTOP) { if (e.code === 'EADDRINUSE') console.error(`Jalankan di port lain, mis.:  set PORT=3511 && DynamicDashboard.exe`); process.exit(1); }
   });
 }
 if (require.main === module || IS_PKG) {

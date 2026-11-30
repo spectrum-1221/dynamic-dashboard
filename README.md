@@ -1,4 +1,4 @@
-# Zahir Sales Dashboard v1.5.1
+# Dynamic Dashboard v1.5.1
 
 Dasbor kinerja sales dan pergerakan sample untuk Zahir ERP / Zahir Online. Polanya sama dengan Zahir Dashboard:
 - login dengan akun Zahir, lalu pilih perusahaan;
@@ -41,7 +41,7 @@ Salesman diambil dari field `employees[].contact` pada transaksi, yaitu penawara
 
 ## Menjalankan
 
-- **Windows (.exe):** `npm install` lalu `npm run build:win`. Hasilnya `dist/win/ZahirSalesDashboard.exe`. Dobel-klik, lalu browser terbuka ke `http://localhost:3510`.
+- **Windows (.exe):** `npm install` lalu `npm run build:win`. Hasilnya `dist/win/DynamicDashboard.exe`. Dobel-klik, lalu browser terbuka ke `http://localhost:3510`.
 - **Desktop:** `npm run build:desktop`.
 - **Pengembangan:** `npm install` lalu `npm start`.
 

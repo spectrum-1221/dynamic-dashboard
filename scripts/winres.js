@@ -1,4 +1,4 @@
-// Menyematkan ikon logo Zahir + info versi ke ZahirSalesDashboard.exe (murni JS, jalan di Windows/Linux/mac)
+// Menyematkan ikon logo Zahir + info versi ke DynamicDashboard.exe (murni JS, jalan di Windows/Linux/mac)
 const fs = require('fs'), path = require('path');
 const ResEdit = require('resedit');
 const exe = process.argv[2]; const ico = path.join(__dirname, '..', 'build', 'icon.ico');
@@ -8,7 +8,7 @@ const icons = ResEdit.Data.IconFile.from(fs.readFileSync(ico)).icons.map(i => i.
 ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, 1033, icons);
 const vi = ResEdit.Resource.VersionInfo.createEmpty();
 vi.setFileVersion(ver[0], ver[1], ver[2], ver[3], 1033); vi.setProductVersion(ver[0], ver[1], ver[2], ver[3], 1033);
-vi.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'Zahir Sales Dashboard', FileDescription: 'Zahir Sales Dashboard', CompanyName: 'Zahir Sales Dashboard', LegalCopyright: 'Zahir Sales Dashboard', OriginalFilename: 'ZahirSalesDashboard.exe', InternalName: 'ZahirSalesDashboard', FileVersion: pkg.version, ProductVersion: pkg.version });
+vi.setStringValues({ lang: 1033, codepage: 1200 }, { ProductName: 'Dynamic Dashboard', FileDescription: 'Dynamic Dashboard', CompanyName: 'Dynamic Dashboard', LegalCopyright: 'Dynamic Dashboard', OriginalFilename: 'DynamicDashboard.exe', InternalName: 'DynamicDashboard', FileVersion: pkg.version, ProductVersion: pkg.version });
 vi.outputToResourceEntries(res.entries); res.outputResource(pe);
 pe.newHeader.optionalHeader.subsystem = 2;   // 2 = WINDOWS_GUI: tidak membuka jendela console hitam saat dijalankan
 fs.writeFileSync(exe, Buffer.from(pe.generate()));

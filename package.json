@@ -1,8 +1,8 @@
 {
-  "name": "zahir-sales-dashboard",
+  "name": "dynamic-dashboard",
   "version": "1.5.1",
   "author": "PT Zahir Internasional",
-  "description": "Zahir Sales Dashboard - penawaran harga, top 15 pelanggan/barang per salesman, barang diminta (pindah gudang) dari laporan API Zahir",
+  "description": "Dynamic Dashboard - penawaran harga, top 15 pelanggan/barang per salesman, barang diminta (pindah gudang) dari laporan API Zahir",
   "main": "desktop/main.js",
   "bin": "server.js",
   "scripts": {
@@ -29,8 +29,8 @@
     "uuid": "^11.1.0"
   },
   "build": {
-    "appId": "com.zahir.salesdashboard",
-    "productName": "Zahir Sales Dashboard",
+    "appId": "com.zahir.dynamicdashboard",
+    "productName": "Dynamic Dashboard",
     "copyright": "PT Zahir Internasional",
     "directories": {
       "output": "dist/desktop",
@@ -52,8 +52,8 @@
         "nsis"
       ],
       "icon": "build/icon.ico",
-      "artifactName": "ZahirSalesDashboard-Setup-${version}.${ext}",
-      "legalTrademarks": "Zahir Sales Dashboard"
+      "artifactName": "DynamicDashboard-Setup-${version}.${ext}",
+      "legalTrademarks": "Dynamic Dashboard"
     },
     "nsis": {
       "oneClick": false,
@@ -61,13 +61,13 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Zahir Sales Dashboard",
-      "artifactName": "ZahirSalesDashboard-Setup-${version}.${ext}",
+      "shortcutName": "Dynamic Dashboard",
+      "artifactName": "DynamicDashboard-Setup-${version}.${ext}",
       "language": "1057",
       "deleteAppDataOnUninstall": false
     },
     "portable": {
-      "artifactName": "ZahirSalesDashboard-Portable-${version}.${ext}"
+      "artifactName": "DynamicDashboard-Portable-${version}.${ext}"
     },
     "electronLanguages": [
       "id",

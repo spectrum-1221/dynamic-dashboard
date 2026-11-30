@@ -1,4 +1,4 @@
-/* Zahir Sales Dashboard — antarmuka. Tanpa framework; sesi disimpan di sessionStorage (hilang saat tab ditutup). */
+/* Dynamic Dashboard — antarmuka. Tanpa framework; sesi disimpan di sessionStorage (hilang saat tab ditutup). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,7 +44,7 @@ $('#srvLan').addEventListener('change', async e => {
   catch (er) { e.target.checked = !e.target.checked; toast(er.message); }
 });
 muatSetelan();
-async function tutupAplikasi() { if (!(await ask('Tutup Zahir Sales Dashboard? Server di komputer ini berhenti; jalankan lagi lewat ikon Zahir Sales Dashboard.'))) return; try { await fetch('/quit', { method: 'POST' }); } catch {} document.body.innerHTML = '<div style="font-family:sans-serif;padding:48px;text-align:center;color:#555"><h2>Zahir Sales Dashboard sudah ditutup</h2><p>Tab ini bisa ditutup. Untuk membuka lagi, klik ikon Zahir Sales Dashboard.</p></div>'; }
+async function tutupAplikasi() { if (!(await ask('Tutup Dynamic Dashboard? Server di komputer ini berhenti; jalankan lagi lewat ikon Dynamic Dashboard.'))) return; try { await fetch('/quit', { method: 'POST' }); } catch {} document.body.innerHTML = '<div style="font-family:sans-serif;padding:48px;text-align:center;color:#555"><h2>Dynamic Dashboard sudah ditutup</h2><p>Tab ini bisa ditutup. Untuk membuka lagi, klik ikon Dynamic Dashboard.</p></div>'; }
 $('#btnQuit').onclick = tutupAplikasi; $('#btnQuitLogin').onclick = e => { e.preventDefault(); tutupAplikasi(); };
 async function encPassword(pw) {
   const { jwk } = await (await fetch('/auth/pubkey')).json();
