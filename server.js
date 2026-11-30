@@ -49,7 +49,13 @@ const CONFIGURED_CLIENT = (process.env.ZAHIR_CLIENT_B64 || '').trim() || readCli
 const COMPANY_ENDPOINTS = ['/api/v3/user_companies', '/api/v2/user_companies', '/api/v2/companies', '/api/v1/user_companies'];
 
 // Password dienkripsi di browser dengan kunci publik sesi ini (RSA-OAEP), jadi tidak terlihat polos di DevTools/Network.
-const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+// Di Vercel (serverless) tiap instance bisa berbeda, jadi kunci harus tetap: isi env RSA_PRIVATE_KEY_B64 (PEM PKCS8 yang di-base64). Tanpa env ini kunci dibuat acak per proses (cukup untuk lokal/desktop).
+function muatKunci() {
+  const b64 = (process.env.RSA_PRIVATE_KEY_B64 || '').trim();
+  if (b64) { try { const priv = crypto.createPrivateKey(Buffer.from(b64, 'base64').toString('utf8')); return { privateKey: priv, publicKey: crypto.createPublicKey(priv) }; } catch (e) { console.error('RSA_PRIVATE_KEY_B64 tidak valid, memakai kunci acak:', e.message); } }
+  return crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+}
+const { publicKey, privateKey } = muatKunci();
 const PUB_JWK = publicKey.export({ format: 'jwk' });
 const decryptPassword = b64 => crypto.privateDecrypt({ key: privateKey, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, Buffer.from(b64, 'base64')).toString('utf8');
 

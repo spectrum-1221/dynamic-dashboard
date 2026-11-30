@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm install --omit=dev",
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.js": { "maxDuration": 300, "includeFiles": "{server.js,laporan.js,package.json}" }
+  },
+  "rewrites": [
+    { "source": "/version", "destination": "/api" },
+    { "source": "/setelan", "destination": "/api" },
+    { "source": "/quit", "destination": "/api" },
+    { "source": "/sesi", "destination": "/api" },
+    { "source": "/auth/:path*", "destination": "/api" },
+    { "source": "/laporan/:jenis", "destination": "/api" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'" }
+      ]
+    }
+  ]
+}
