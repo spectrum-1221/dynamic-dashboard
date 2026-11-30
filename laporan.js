@@ -5,7 +5,8 @@
 'use strict';
 
 const LAPORAN = {
-  penawaran: { ep: '/api/v2/reports/sales_quotation_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
+  // bukan API laporan: filter tanggalnya belum terverifikasi, jadi hasil disaring ulang di sini (lihat saringPeriode)
+  penawaran: { ep: '/api/v2/sales_quotations_detail', query: {}, period: [null], saringUlang: true },
   penjualan: { ep: '/api/v2/reports/sales_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   pindah: { ep: '/api/v2/reports/inventory_transfer_detail', query: {}, period: ['daily', null] },
 };
@@ -68,7 +69,7 @@ const K = {
   qty: ['jumlah', 'jumlah.value', 'quantity', 'qty', 'quantity_origin', 'qty_origin', 'kuantitas', 'total_quantity'],
   harga: ['unit_price', 'price', 'harga', 'unit_price_origin'],
   diskon: ['discount.amount', 'discount_amount', 'diskon'],
-  nilai: ['amount', 'subtotal', 'sub_total', 'total', 'amount_origin', 'nilai', 'total_amount', 'line_total'],
+  nilai: ['amount', 'subtotal_after_discount', 'subtotal', 'sub_total', 'total', 'amount_origin', 'nilai', 'total_amount', 'line_total'],
   gudang_asal: ['origin_warehouse.name', 'from_warehouse.name', 'source_warehouse.name', 'warehouse_from.name', 'origin_warehouse_name', 'from_warehouse_name', 'origin_warehouse', 'from_warehouse', 'gudang_asal',
     'induk.origin_warehouse.name', 'induk.from_warehouse.name', 'induk.source_warehouse.name', 'induk.origin_warehouse_name', 'induk.from_warehouse_name'],
   gudang_tujuan: ['destination_warehouse.name', 'to_warehouse.name', 'target_warehouse.name', 'warehouse_to.name', 'destination_warehouse_name', 'to_warehouse_name', 'destination_warehouse', 'to_warehouse', 'gudang_tujuan',
@@ -133,6 +134,19 @@ function perBaris(rows) {
     gudang_asal: r.gudang_asal, warehouse_id: r.gudang_tujuan, nama_gudang: r.gudang_tujuan, project_id: r.nama_area, nama_area: r.nama_area,
     product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, kelompok: r.kelompok, satuan: r.satuan, qty: r.qty, nilai: r.nilai }));
 }
+// bagian: [{ dari, sampai, catatan }] per bulan. Bila API mengabaikan filter tanggal, tiap bulan mengirim data yang sama:
+// catatan yang sudah ada di bulan sebelumnya dibuang, dan catatan di luar periode yang diminta tidak dihitung.
+function saringPeriode(bagian) {
+  const sudah = new Set(), out = [];
+  for (const b of bagian) {
+    const kunci = b.catatan.map(r => JSON.stringify(r));
+    b.catatan.forEach((r, i) => { if (!sudah.has(kunci[i])) out.push(r); });
+    kunci.forEach(k => sudah.add(k));
+  }
+  const dari = bagian[0]?.dari, sampai = bagian[bagian.length - 1]?.sampai;
+  const dalam = r => { const t = seragam(pecah(r), {})[0]?.tanggal; return !t || (t >= dari && t <= sampai); };
+  return out.filter(dalam);
+}
 const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results ?? j.data ?? j.items ?? j.rows)); if (Array.isArray(a)) return a; if (a && typeof a === 'object') { for (const v of Object.values(a)) if (Array.isArray(v)) return v; } return []; };
 
-module.exports = { LAPORAN, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };
+module.exports = { LAPORAN, saringPeriode, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };

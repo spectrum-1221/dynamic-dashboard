@@ -361,11 +361,14 @@ async function lapHalaman(a, jenis, d1, d2) {
     }
     if (!r || r.status >= 300) { const e = new Error(lastErr); e.status = r && r.status === 404 ? 404 : 502; throw e; }
     if (page === 1) PERIOD_OK.set(kunciP, periodPakai);
-    const rows = LAP.listOf(r.json); const sig = rows.length ? JSON.stringify(rows[0]).slice(0, 300) : '';
+    const rows = LAP.listOf(r.json);
+    if (L.saringUlang && !rows.length && r.json && !Array.isArray(r.json) && (r.json.id || r.json.number)) { const e = new Error(L.ep + ' mengembalikan satu dokumen, bukan daftar'); e.status = 502; throw e; }
+    const sig = rows.length ? JSON.stringify(rows[0]).slice(0, 300) : '';
     if (page > 1 && sig && sig === first) break; if (page === 1) first = sig;
     out.push(...rows);
     const pc = r.json?.page_context || r.json?.meta || {}; const tp = Number(pc.total_pages || pc.last_page) || 0, total = Number(r.json?.count ?? pc.total);
-    if (rows.length < per || (tp && page >= tp) || (Number.isFinite(total) && total > 0 && out.length >= total)) break;
+    const adaTotal = Number.isFinite(total) && total > 0;
+    if (L.saringUlang ? (!rows.length || (tp ? page >= tp : adaTotal ? out.length >= total : rows.length < per)) : (rows.length < per || (tp && page >= tp) || (adaTotal && out.length >= total))) break;
   }
   return out;
 }
@@ -377,7 +380,8 @@ app.get('/laporan/:jenis', async (req, res) => {
   const d1 = String(req.query.dari || ''), d2 = String(req.query.sampai || '');
   if (!TGL.test(d1) || !TGL.test(d2) || d1 > d2) return res.status(400).json({ error: 'Periode tidak valid' });
   try {
-    const mentah = []; for (const [x, y] of bulanan(d1, d2)) mentah.push(...await lapHalaman(a, jenis, x, y));
+    const bagian = []; for (const [x, y] of bulanan(d1, d2)) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y) });
+    const mentah = LAP.LAPORAN[jenis].saringUlang ? LAP.saringPeriode(bagian) : bagian.flatMap(b => b.catatan);
     const peta = {}; const baris = LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
     const rows = AKSES.saringBaris(jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris), izin);
     // contoh data mentah tidak tersaring, jadi saat manajemen akses aktif hanya untuk Admin
