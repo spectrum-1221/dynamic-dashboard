@@ -14,7 +14,9 @@ const normKunci = k => String(k).toLowerCase().replace(/__/g, '.');
 // kunci skalar diratakan; array objek rincian dikembalikan terpisah sebagai "anak".
 // Array salesman (employees[].contact) diringkas jadi nama-nama dipisah koma (+ id pertama) — bukan dianggap baris rincian.
 const SALES_ARR = /^(employees?|salesm[ae]n|sales_persons?|salespersons?)$/;
-const BUKAN_RINCIAN = /^(taxes|attachments?|files?|term_of_payments|payments|others|tags|links|addresses|histories|approvals?|logs)$/;
+const BUKAN_RINCIAN = /^(taxes|attachments?|files?|term_of_payments|payments|others|tags|links|addresses|histories|approvals?|logs|orders|used_promos|phones|emails|discounts|other_fields)$/;
+// array milik data master (mis. product.unit_conversions, customer.contact_persons) bukan baris rincian transaksi
+const MILIK_MASTER = /(^|\.)(customer|contact|supplier|product|item|account|currency|warehouse|department|project|unit|created|updated)\./;
 function ratakan(o, pre, out, anak) {
   for (const [k0, v] of Object.entries(o || {})) {
     const nk = normKunci(k0), k = pre ? pre + '.' + nk : nk;
@@ -26,7 +28,7 @@ function ratakan(o, pre, out, anak) {
         if (nama.length) out[k + '.contact.name'] = [...new Set(nama)].join(', ');
         if (id != null) out[k + '.contact.id'] = id;
         const kode = obj.map(x => x.contact && x.contact.code).filter(Boolean); if (kode.length) out[k + '.contact.code'] = kode[0];
-      } else if (obj.length) { if (!BUKAN_RINCIAN.test(nk)) anak.push([k, v]); }
+      } else if (obj.length) { if (!BUKAN_RINCIAN.test(nk) && !MILIK_MASTER.test(k)) anak.push([k, v]); }
       else if (v.length) out[k] = v.join(', ');
     }
     else if (v && typeof v === 'object') ratakan(v, k, out, anak);
@@ -63,7 +65,7 @@ const K = {
   nama_produk: ['product.name', 'product_name', 'item.name', 'nama_barang', 'nama_produk', 'product'],
   kelompok: ['product.product_category.name', 'product.category.name', 'product_category.name', 'category.name', 'product_category_name', 'category_name', 'kelompok'],
   satuan: ['unit.name', 'unit.code', 'unit_name', 'unit_code', 'satuan', 'unit'],
-  qty: ['jumlah', 'jumlah.value', 'quantity', 'qty', 'quantity_origin', 'qty_origin', 'kuantitas'],
+  qty: ['jumlah', 'jumlah.value', 'quantity', 'qty', 'quantity_origin', 'qty_origin', 'kuantitas', 'total_quantity'],
   harga: ['unit_price', 'price', 'harga', 'unit_price_origin'],
   diskon: ['discount.amount', 'discount_amount', 'diskon'],
   nilai: ['amount', 'subtotal', 'sub_total', 'total', 'amount_origin', 'nilai', 'total_amount', 'line_total'],
@@ -82,7 +84,7 @@ function cari(row, nama) {
     let nol = null;
     const coba = (k, v) => { if (!isi(v)) return null; if (angka(v) !== 0) return { v, k }; if (!nol) nol = { v, k }; return null; };
     for (const c of K.qty) { const x = coba(c, row[c]); if (x) return x; }
-    for (const [k, v] of Object.entries(row)) if (!k.startsWith('induk.') && POLA.qty.test(k) && !/(tax|pajak|discount|diskon|price|harga|amount|nilai|total)/.test(k)) { const x = coba(k, v); if (x) return x; }
+    for (const [k, v] of Object.entries(row)) if (!/^(induk|product|item)\./.test(k) && POLA.qty.test(k) && !/(tax|pajak|discount|diskon|price|harga|amount|nilai|total)/.test(k)) { const x = coba(k, v); if (x) return x; }
     return nol || { v: '', k: null };
   }
   for (const c of K[nama]) if (isi(row[c])) return { v: row[c], k: c };
