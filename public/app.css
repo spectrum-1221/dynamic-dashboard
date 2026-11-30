@@ -49,7 +49,7 @@ input:focus{outline:none;border-color:#66A8DD;box-shadow:0 0 0 3px rgba(27,116,1
 .login-side{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:16px;padding:44px 48px 28px;background:linear-gradient(160deg,#fff 0%,#f5f8fb 60%,#eaf1f7 100%);border-right:1px solid var(--line)}
 .login-side::before{content:"";position:absolute;right:-120px;bottom:-160px;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle,#fde9e5 0%,rgba(253,233,229,0) 70%)}
 .login-brand{position:relative;display:flex;align-items:center;gap:10px;align-self:flex-start}
-.login-brand img{height:44px}
+.login-brand img{height:60px}.login-brand .logo-d{display:none}
 .login-brand span{font-size:30px;font-weight:700;color:#E8503A;line-height:1;margin-top:6px}
 .hero{position:relative;flex:1;display:flex;align-items:center;justify-content:center;width:100%}
 .hero svg{width:min(100%,520px);height:auto;stroke:none;fill:initial}
@@ -77,7 +77,7 @@ input:focus{outline:none;border-color:#66A8DD;box-shadow:0 0 0 3px rgba(27,116,1
 .side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--side);color:#fff;overflow:hidden}
 .side-head{display:flex;align-items:center;justify-content:space-between;height:84px;padding:0 14px 0 24px;border-bottom:1px solid var(--side-line);background:var(--side)}
 .brand{display:flex;align-items:center;gap:8px;color:#fff;text-decoration:none}
-.brand img{height:30px;filter:brightness(0) invert(1)}
+.brand img{height:30px}
 .brand span{font-size:16px;white-space:nowrap;font-weight:300;letter-spacing:.3px}
 .side-toggle svg{width:22px;height:22px}
 .side .icon-btn:hover{background:rgba(255,255,255,.12)}
@@ -122,7 +122,7 @@ input:focus{outline:none;border-color:#66A8DD;box-shadow:0 0 0 3px rgba(27,116,1
 /* ---- pilih perusahaan (layar penuh setelah login, pola Zahir Insight) ---- */
 .cosc{min-height:100%;background:var(--bg)}
 .cosc-top{display:flex;align-items:center;gap:16px;height:84px;padding:0 40px;background:#fff;border-bottom:1px solid var(--line)}
-.cosc-top .login-brand{align-self:center}.cosc-top .login-brand img{height:38px}.cosc-top .login-brand span{font-size:26px}
+.cosc-top .login-brand{align-self:center}.cosc-top .login-brand img{height:46px}.cosc-top .login-brand span{font-size:26px}
 .cosc-top .signed{margin-left:auto}
 .cosc-body{max-width:1100px;margin:0 auto;padding:32px 24px 60px}
 @media (max-width:700px){.cosc-top{padding:0 16px;height:auto;flex-wrap:wrap;padding-top:12px;padding-bottom:12px}.cosc-top .signed{display:none}.cosc-top .btn{margin-left:auto}}
@@ -431,5 +431,5 @@ html[data-tema=gelap] .srv-url{background:var(--soft)}
 html[data-tema=gelap] .tbl.co tr.r:nth-child(even) td{background:var(--soft)}
 html[data-tema=gelap] .tbl.co tr.r:hover td{background:var(--hover)}
 html[data-tema=gelap] .tbl.co tr.r.sel td{background:#163452}
-html[data-tema=gelap] .login-brand img,html[data-tema=gelap] .cosc-top .login-brand img{filter:brightness(0) invert(1)}
+html[data-tema=gelap] .login-brand .logo-l{display:none}html[data-tema=gelap] .login-brand .logo-d{display:block}
 html[data-tema=gelap] .login-brand span{color:#F07A66}

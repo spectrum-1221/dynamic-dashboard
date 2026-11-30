@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 256" width="760" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#1E40AF"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+    <rect x="52" y="152" width="34" height="60" rx="9" fill="#fff" opacity="0.55"/>
+    <rect x="111" y="120" width="34" height="92" rx="9" fill="#fff" opacity="0.8"/>
+    <rect x="170" y="88" width="34" height="124" rx="9" fill="#fff"/>
+    <polyline points="48,124 100,92 140,104 200,52" fill="none" stroke="#BFDBFE" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="200" cy="52" r="13" fill="#fff"/>
+    <circle cx="200" cy="52" r="6" fill="#1E40AF"/>
+  </g>
+  <text x="290" y="128" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="86" font-weight="800" fill="#0F172A" letter-spacing="-2">dynamic</text>
+  <text x="292" y="198" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="62" font-weight="500" fill="#2563EB" letter-spacing="1">dashboard</text>
+</svg>
