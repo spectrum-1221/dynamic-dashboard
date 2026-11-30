@@ -290,9 +290,10 @@ function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 
   const nilai = new Map(ember2.map(k => [k, 0])), jml = new Map(ember2.map(k => [k, new Set()]));
   for (const r of rows) { const k = kunci(r.tanggal); if (!nilai.has(k)) continue; nilai.set(k, nilai.get(k) + nilaiFn(r)); if (hitung) jml.get(k).add(hitung(r)); }
   const vals = ember2.map(k => nilai.get(k)); if (!vals.some(v => v)) return '<div class="empty">Tidak ada data pada periode ini.</div>';
-  const W = Math.max(320, (document.querySelector('#cT .card-b') || {}).clientWidth - 40 || 760), H = 230, pl = 56, pr = 14, pt = 14, pb = 30, iw = W - pl - pr, ih = H - pt - pb;
+  const W = Math.max(320, (document.querySelector('#cT .card-b') || {}).clientWidth - 40 || 760), H = 230, pl = 56, pr = 14, pt = GRAFIK === 'bar' ? 30 : 14, pb = 30, iw = W - pl - pr, ih = H - pt - pb;
   const maks = (() => { const m = Math.max(...vals, 1); const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; })();
-  const X = i => pl + (ember2.length === 1 ? iw / 2 : i / (ember2.length - 1) * iw), Y = v => pt + ih - v / maks * ih;
+  const bar = GRAFIK === 'bar', gl = GRAFIK === 'line', nE = ember2.length;
+  const X = i => nE === 1 ? pl + iw / 2 : bar ? pl + (i + .5) * iw / nE : pl + i / (nE - 1) * iw, Y = v => pt + ih - v / maks * ih;
   const pts = vals.map((v, i) => [X(i), Y(v)]);
   // kurva monoton (Fritsch–Carlson): halus tapi tidak pernah melewati titik data (puncak tetap di titik puncak)
   const halus = p => { const n = p.length; if (n < 3) return p.map((q, i) => (i ? 'L' : 'M') + q[0] + ',' + q[1]).join(' ');
@@ -305,19 +306,24 @@ function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 
   const langkah = Math.ceil(ember2.length / (harian ? 10 : 12));
   const lbl = k => harian ? String(+k.slice(8)) + (k.slice(8) === '01' || k === ember2[0] ? ' ' + BLN[+k.slice(5, 7) - 1] : '') : BLN[+k.slice(5, 7) - 1] + (k.endsWith('-01') || k === ember2[0] ? ' ' + k.slice(2, 4) : '');
   const xs = ember2.map((k, i) => i % langkah ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(lbl(k))}</text>`).join('');
-  const lebar = iw / Math.max(1, ember2.length - 1);
-  const hit = ember2.map((k, i) => `<g class="pt" data-tip="${esc(tipHtml(harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), [[label, full(vals[i])], ...(hitung ? [['Dokumen', n0(jml.get(k).size)]] : [])]))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide"/><circle cx="${X(i)}" cy="${Y(vals[i])}" r="4.5"/></g>`).join('');
+  const lebar = bar ? iw / Math.max(1, nE) : iw / Math.max(1, nE - 1), bw2 = Math.min(44, lebar * .62);
+  const hit = ember2.map((k, i) => `<g class="pt" data-tip="${esc(tipHtml(harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), [[label, full(vals[i])], ...(hitung ? [['Dokumen', n0(jml.get(k).size)]] : [])]))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide"/>${bar ? (vals[i] > 0 ? `<rect class="bb" x="${X(i) - bw2 / 2}" y="${Y(vals[i])}" width="${bw2}" height="${Math.max(1, pt + ih - Y(vals[i]))}" rx="${Math.min(6, bw2 / 2)}" fill="url(#${gid}b)" style="--d:${Math.min(i, 24) * 18}ms"/>` : '') : `<circle cx="${X(i)}" cy="${Y(vals[i])}" r="4.5"/>`}</g>`).join('');
   const puncak = vals.indexOf(Math.max(...vals));
   // kolom tipis jumlah dokumen (skala sendiri, tanpa sumbu) di belakang garis nilai
-  const cnt = hitung ? ember2.map(k => jml.get(k).size) : null, cmax = cnt ? Math.max(...cnt, 1) : 1, bw = Math.min(26, iw / Math.max(1, ember2.length) * .46);
+  const cnt = hitung && !bar ? ember2.map(k => jml.get(k).size) : null, cmax = cnt ? Math.max(...cnt, 1) : 1, bw = Math.min(26, iw / Math.max(1, ember2.length) * .46);
   const kol = cnt ? cnt.map((c, i) => c ? `<rect class="kol" x="${X(i) - bw / 2}" y="${pt + ih - c / cmax * ih * .55}" width="${bw}" height="${c / cmax * ih * .55}" rx="${Math.min(5, bw / 2)}"/>` : '').join('') : '';
-  const leg = `<div class="leg"><span><i class="l"></i>${esc(label)}</span>${cnt ? '<span><i class="b"></i>Jumlah dokumen</span>' : ''}</div>`;
-  return leg + `<svg class="tren" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="--c:${warna}"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${warna}" stop-opacity=".28"/><stop offset="1" stop-color="${warna}" stop-opacity="0"/></linearGradient></defs>
-    <g class="ax">${ax}${xs}</g><g class="kols">${kol}</g><path d="${area}" fill="url(#${gid})" class="ar"/><path d="${garis}" class="ln" pathLength="1"/>
-    <g class="pk"><circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/><text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
+  const leg = `<div class="leg"><span>${bar ? `<i class="bb" style="background:${warna}"></i>` : `<i class="l" style="background:${warna}"></i>`}${esc(label)}</span>${cnt ? '<span><i class="b"></i>Jumlah dokumen</span>' : ''}</div>`;
+  return leg + `<svg class="tren" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="--c:${warna}"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${warna}" stop-opacity=".28"/><stop offset="1" stop-color="${warna}" stop-opacity="0"/></linearGradient><linearGradient id="${gid}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${warna}"/><stop offset="1" stop-color="${warna}" stop-opacity=".62"/></linearGradient></defs>
+    <g class="ax">${ax}${xs}</g><g class="kols">${kol}</g>${bar ? '' : `${gl ? '' : `<path d="${area}" fill="url(#${gid})" class="ar"/>`}<path d="${garis}" class="ln" pathLength="1"/>${gl ? `<g class="dots">${pts.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="3.4"/>`).join('')}</g>` : ''}`}
+    <g class="pk">${bar ? '' : `<circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/>`}<text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${bar ? pts[puncak][1] - 8 : Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
 }
 function ikatBars(el, klik) { if (!klik) return; el.querySelectorAll('[data-k]').forEach(li => { li.onclick = () => klik(li.dataset.k); li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klik(li.dataset.k); } }; }); }
 const card = (id, judul, sub, tools = '', cls = '') => `<div class="card${cls ? ' ' + cls : ''}" id="${id}"><div class="card-h"><div><h3>${esc(judul)}</h3>${sub ? `<p class="muted small">${sub}</p>` : ''}</div>${tools}</div><div class="card-b"></div></div>`;
+// jenis grafik tren (berlaku untuk semua menu, diingat di browser): area | line | bar
+const JENIS_GRAFIK = [['line', 'Line'], ['bar', 'Bar'], ['area', 'Area']];
+let GRAFIK = JENIS_GRAFIK.some(([v]) => v === L.get('grafik')) ? L.get('grafik') : 'area';
+const pilihGrafik = () => segHtml('gJenis', JENIS_GRAFIK, GRAFIK).replace('class="seg small"', 'class="seg small" title="Jenis grafik" aria-label="Jenis grafik"');
+document.addEventListener('change', e => { if (e.target && e.target.name === 'gJenis') { GRAFIK = e.target.value; L.set('grafik', GRAFIK); gambarUlang(); } });
 const segHtml = (id, opts, val) => `<div class="seg small" id="${id}" role="radiogroup">${opts.map(([v, t]) => `<label><input type="radio" name="${id}" value="${v}"${v === val ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
 function onSeg(id, fn) { $$(`#${id} input`).forEach(i => i.onchange = () => fn(i.value)); }
 function group(rows, keyFn, init, add) { const m = new Map(); for (const r of rows) { const k = keyFn(r); let g = m.get(k); if (!g) { g = init(r, k); m.set(k, g); } add(g, r); } return [...m.values()]; }
@@ -451,7 +457,7 @@ function pgPenawaran(all) {
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   const satuSales = !!$('#fSales').value;
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
-  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : 'Semua salesman', '', 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
+  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : 'Semua salesman', pilihGrafik(), 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
     + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
   $('#cT .card-b').innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id });
   const cd = $('#cD .card-b'); cd.innerHTML = donut(pa, { judulTengah: 'Total' }); ikatBars(cd, k => { $('#fArea').value = k; gambarUlang(); });
@@ -497,7 +503,7 @@ function pgTopJual(all, jenis) {
     + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { ikon: 'persen', warna: '#E39B2C' });
   const tools = segHtml(jenis + 'Met', isP ? [['nilai', 'Nilai'], ['qty', 'Qty']] : [['qty', 'Qty terjual'], ['nilai', 'Nilai']], metrik);
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: new Set() }), (g, r) => { g.value += num(r.nilai); g.n.add(kunci(r)); });
-  $('#charts').innerHTML = card('cA', `Top 15 ${isP ? 'pelanggan' : 'barang'}` + ($('#fSales').value ? ' — ' + $('#fSales').selectedOptions[0].textContent : ''), 'Dari faktur penjualan. Klik batang untuk melihat fakturnya.', tools) + card('cB', 'Porsi penjualan per salesman', 'Klik salesman untuk melihat top 15-nya') + card('cT', metrik === 'qty' ? 'Tren qty terjual' : 'Tren penjualan', 'Per ' + (((new Date(periode().sampai) - new Date(periode().dari)) / 864e5) <= 45 ? 'hari' : 'bulan'), '', 'span2');
+  $('#charts').innerHTML = card('cA', `Top 15 ${isP ? 'pelanggan' : 'barang'}` + ($('#fSales').value ? ' — ' + $('#fSales').selectedOptions[0].textContent : ''), 'Dari faktur penjualan. Klik batang untuk melihat fakturnya.', tools) + card('cB', 'Porsi penjualan per salesman', 'Klik salesman untuk melihat top 15-nya') + card('cT', metrik === 'qty' ? 'Tren qty terjual' : 'Tren penjualan', 'Per ' + (((new Date(periode().sampai) - new Date(periode().dari)) / 864e5) <= 45 ? 'hari' : 'bulan'), pilihGrafik(), 'span2');
   const fmt = metrik === 'qty' ? qf : rpS, full = metrik === 'qty' ? v => qf(v) + ' qty' : rp;
   const ca = $('#cA .card-b'); const lihat = k => rincianJual(rows.filter(r => kunci(r) === k), isP, jenis);
   ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, isP ? utama(g.sl)[0] : g.satuan].filter(Boolean).join(' · '), value: g[metrik] })), { fmt, full, avatar: isP ? 'inisial' : 'kotak', totalSemua: metrik === 'qty' ? rows.reduce((s, r) => s + num(r.qty), 0) : total }); ikatBars(ca, lihat);
@@ -556,7 +562,7 @@ function pgTransfer(all) {
   const perGd = group(rows, r => r.warehouse_id || TANPA, r => ({ key: r.warehouse_id || TANPA, label: r.nama_gudang || '(tanpa gudang)', value: 0, dok: new Set(), qty: 0 }), (g, r) => { g.qty += num(r.qty); g.dok.add(r.transaction_id); });
   perGd.forEach(g => g.value = metrik === 'frek' ? g.dok.size : g.qty);
   $('#charts').innerHTML = card('cA', 'Top 15 barang paling sering diminta', 'Frekuensi = jumlah dokumen pindah gudang yang memuat barang itu. Klik batang untuk melihat dokumennya.', segHtml(jenis + 'Met', opsiM, metrik))
-    + card('cB', 'Porsi per gudang tujuan', 'Klik gudang untuk menyaring') + card('cT', 'Tren permintaan barang', metrik === 'qty' ? 'Qty diminta' : 'Jumlah dokumen pindah gudang', '', 'span2');
+    + card('cB', 'Porsi per gudang tujuan', 'Klik gudang untuk menyaring') + card('cT', 'Tren permintaan barang', metrik === 'qty' ? 'Qty diminta' : 'Jumlah dokumen pindah gudang', pilihGrafik(), 'span2');
   const fmt = metrik === 'nilai' ? rpS : metrik === 'frek' ? v => n0(v) + '×' : qf, full = metrik === 'nilai' ? rp : metrik === 'frek' ? v => n0(v) + ' dokumen' : v => qf(v) + ' qty';
   const lihat = k => rincianTransfer(rows.filter(r => (r.product_id || TANPA) === k));
   const ca = $('#cA .card-b'); ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, g.satuan].filter(Boolean).join(' · '), value: nilaiM(g) })), { fmt, full, warna: 'var(--green)', avatar: 'kotak', porsi: metrik !== 'frek', totalSemua: metrik === 'qty' ? qty : metrik === 'nilai' ? nilai : 0 }); ikatBars(ca, lihat);

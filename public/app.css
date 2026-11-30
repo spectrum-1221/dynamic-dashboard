@@ -392,7 +392,7 @@ html[data-tema=gelap] .bars .av{color:hsl(var(--h) 70% 78%);background:hsl(var(-
 .tren .pk circle{stroke:var(--card)}
 .tren .pk text{fill:var(--ink);stroke:var(--card)}
 .tren .pt circle{fill:var(--card)}
-.leg{display:flex;gap:16px;justify-content:flex-end;margin:-38px 0 10px;font-size:12px;color:var(--ink-2);font-weight:600;pointer-events:none}
+.leg{display:flex;gap:16px;justify-content:flex-end;margin:0 0 6px;font-size:12px;color:var(--ink-2);font-weight:600;pointer-events:none}
 .leg span{display:inline-flex;align-items:center;gap:6px}
 .leg i{display:inline-block}.leg .l{width:16px;height:3px;border-radius:2px;background:#1B74B5}.leg .b{width:10px;height:10px;border-radius:3px;background:rgba(27,116,181,.2)}
 /* tabel */
@@ -433,3 +433,11 @@ html[data-tema=gelap] .tbl.co tr.r:hover td{background:var(--hover)}
 html[data-tema=gelap] .tbl.co tr.r.sel td{background:#163452}
 html[data-tema=gelap] .login-brand .logo-l{display:none}html[data-tema=gelap] .login-brand .logo-d{display:block}
 html[data-tema=gelap] .login-brand span{color:#F07A66}
+
+/* jenis grafik tren: line (titik) dan bar (batang) */
+.tren .dots circle{fill:var(--card);stroke:var(--c);stroke-width:2.2;vector-effect:non-scaling-stroke;animation:muncul .8s ease both}
+.tren .bb{opacity:.92;transition:opacity .15s ease,filter .15s ease;transform-box:fill-box;transform-origin:bottom;animation:naik .6s cubic-bezier(.2,.7,.2,1) both;animation-delay:var(--d,0ms)}
+.tren .pt:hover .bb{opacity:1;filter:brightness(1.1)}
+.leg .bb{width:10px;height:10px;border-radius:3px;opacity:1;animation:none;transform:none}
+@keyframes naik{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@media (prefers-reduced-motion:reduce){.tren .bb,.tren .dots circle{animation:none}}
