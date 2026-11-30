@@ -232,7 +232,8 @@ function pembanding() {
 }
 const kunciLalu = (h, p) => [coKey(), h.cq, p.dari, p.sampai].join('|');
 // data pembanding yang cocok dengan halaman + periode yang sedang tampil
-function dataLalu() { const p = BANDING && HAL && pembanding(); return p && LALU && LALU.key === kunciLalu(HAL, p) ? { ...LALU, p } : null; }
+let SEBAGIAN = false;   // true selama baru sebagian bulan yang masuk
+function dataLalu() { const p = !SEBAGIAN && BANDING && HAL && pembanding(); return p && LALU && LALU.key === kunciLalu(HAL, p) ? { ...LALU, p } : null; }
 // ambil data pembanding bila belum ada / sudah lama; mengembalikan true bila tampilan perlu digambar ulang
 async function muatLalu(h) {
   const p = BANDING && pembanding(); if (!p) return false;
@@ -277,12 +278,46 @@ const jumlah = k => rr => rr.reduce((s, r) => s + num(r[k]), 0);
 const banyak = f => rr => new Set(rr.map(f)).size;
 
 const CACHE = new Map(), WAKTU_PENUH = new Map();   // kapan seluruh periode terakhir diambil
-// sumber 'lap:<jenis>' = laporan API Zahir; selain itu custom query
-function ambil(name) {
-  const { dari, sampai } = periode(); const key = [coKey(), name, dari, sampai].join('|');
-  const url = name.startsWith('lap:') ? `/laporan/${name.slice(4)}?dari=${dari}&sampai=${sampai}` : `/data/${name}?dari=${dari}&sampai=${sampai}`;
-  if (!CACHE.has(key)) WAKTU_PENUH.set(key, Date.now());
-  if (!CACHE.has(key)) CACHE.set(key, api(url).catch(e => { CACHE.delete(key); throw e; }));
+// ---- pemuatan bertahap: satu permintaan per bulan (tetap berurutan), hasil sementara bisa langsung ditampilkan ----
+// urutan ambil: bulan berjalan lalu mundur; bulan yang belum terjadi paling akhir
+function urutanBulan(dari, sampai, hariIni = ymd(new Date())) {
+  const semua = []; let [y, m] = dari.split('-').map(Number);
+  for (;;) {
+    const mm = String(m).padStart(2, '0'), a = `${y}-${mm}-01`, b = `${y}-${mm}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+    if (a > sampai) break;
+    semua.push({ dari: a < dari ? dari : a, sampai: b > sampai ? sampai : b });
+    if (++m > 12) { m = 1; y++; }
+  }
+  return [...semua.filter(x => x.dari <= hariIni).reverse(), ...semua.filter(x => x.dari > hariIni)];
+}
+// gabungan selalu disusun urut waktu, apa pun urutan pengambilannya
+function satukan(bagian) {
+  const urut = [...bagian].sort((a, b) => a.r.dari.localeCompare(b.r.dari)).map(x => x.j);
+  const out = { ...urut[0], rows: urut.flatMap(j => j.rows || []) };
+  if (urut.some(j => j.baris)) out.baris = urut.flatMap(j => j.baris || []);
+  return out;
+}
+async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal } = {}) {
+  const daftar = urutanBulan(dari, sampai), bagian = [];
+  for (const r of daftar) {
+    if (batal && batal()) throw new Error('Pengambilan dibatalkan');
+    bagian.push({ r, j: await api(`/laporan/${jenis}?dari=${r.dari}&sampai=${r.sampai}`) });
+    if (kemajuan && bagian.length < daftar.length) kemajuan(satukan(bagian), bagian.length, daftar.length);
+  }
+  return satukan(bagian);
+}
+const PENDENGAR = new Map();
+const kunciData = name => { const { dari, sampai } = periode(); return [coKey(), name, dari, sampai].join('|'); };
+function ambil(name, kemajuan) {
+  const { dari, sampai } = periode(), key = kunciData(name);
+  PENDENGAR.set(key, kemajuan);
+  if (!CACHE.has(key)) {
+    WAKTU_PENUH.set(key, Date.now());
+    // berhenti bila halaman/periode/perusahaan ini sudah tidak dipakai, supaya tidak membebani Zahir
+    const batal = () => !st.token || !HAL || kunciData(HAL.cq) !== key;
+    CACHE.set(key, ambilBertahap(name.slice(4), dari, sampai, { batal, kemajuan: (...x) => { const fn = PENDENGAR.get(key); if (fn) fn(...x); } })
+      .catch(e => { CACHE.delete(key); throw e; }));
+  }
   return CACHE.get(key);
 }
 
@@ -469,7 +504,9 @@ const salesNama = r => r.nama_salesman || (r.salesman_id ? 'Salesman #' + r.sale
 const areaKey = r => r.project_id ? 'id:' + r.project_id : TANPA;
 const areaNama = r => r.nama_area || (r.project_id ? labelArea() + ' #' + r.project_id : 'Tanpa ' + labelArea().toLowerCase());
 function isiPilihan(sel, pairs, semua) {
-  const cur = sel.value; const ada = new Set(pairs.map(p => p[0]));
+  const cur = sel.value;
+  if (SEBAGIAN && cur && !pairs.some(p => p[0] === cur)) pairs = [...pairs, [cur, sel.selectedOptions[0].textContent]];
+  const ada = new Set(pairs.map(p => p[0]));
   sel.innerHTML = `<option value="">${esc(semua)}</option>` + pairs.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
   sel.value = ada.has(cur) ? cur : '';
 }
@@ -514,20 +551,29 @@ async function tampil() {
   infoPeriode();
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
-  MEMUAT = true; SIDIK = '';
+  MEMUAT = true; SIDIK = ''; SEBAGIAN = false; DATA = null; banner('');
+  let digambar = 0;
+  const kemajuan = (sementara, n, total) => {
+    if (no !== NOMOR) return;
+    const rows = (h.pilih ? sementara[h.pilih] : sementara.rows) || [], info = `Memuat ${n} dari ${total} bulan`;
+    const judul = $('#kpis .load .kl'); if (judul && !digambar) judul.textContent = info + '…';
+    // gambar saat data pertama masuk, lalu paling sering tiap 1,5 detik
+    if (rows.length && Date.now() - digambar >= 1500) { digambar = Date.now(); SEBAGIAN = true; pasangData(h, rows); }
+    if (digambar) banner(`${info}… angka di layar <b>belum lengkap</b>.`);
+  };
   try {
     // tunggu auto refresh yang masih berjalan, supaya permintaan ke Zahir tidak paralel
-    if (SEGAR) await SEGAR; if (no !== NOMOR) return;
-    const j = await ambil(h.cq); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
-    pasangData(h, rows);
+    if (SEGAR && !CACHE.has(kunciData(h.cq))) await SEGAR; if (no !== NOMOR) return;
+    const j = await ambil(h.cq, kemajuan); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
+    SEBAGIAN = false; pasangData(h, rows);
     // pembanding diambil setelah periode ini (berurutan, tidak paralel)
     const baru = await muatLalu(h); if (no !== NOMOR) return;
     if (baru) gambarUlang();
     infoPeriode(); MEMUAT = false;
   } catch (e) {
     if (no !== NOMOR) return;
-    MEMUAT = false;
-    $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
+    MEMUAT = false; SEBAGIAN = false; DATA = null;
+    $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
     banner(`Data tidak bisa diambil: ${esc(e.message)}.` + (h.cq.startsWith('lap:') ? ' Data diambil dari API laporan Zahir; buka Pengaturan → "Cek respons API" untuk melihat jawaban Zahir.' : ''));
   }
 }
@@ -574,12 +620,11 @@ async function segarkan() {
       if (await muatLalu(h) && !basi()) { gambarUlang(); infoPeriode(); }
       jeda = JEDA_AUTO; return;
     }
-    let j = await api(`/laporan/${h.cq.slice(4)}?dari=${r.dari}&sampai=${r.sampai}`);
+    let j = penuh ? await ambilBertahap(h.cq.slice(4), dari, sampai, { batal: basi }) : await api(`/laporan/${h.cq.slice(4)}?dari=${r.dari}&sampai=${r.sampai}`);
     jeda = Math.min(JEDA_MAKS, Math.max(JEDA_AUTO, Date.now() - mulai));
     if (basi()) return;
     if (penuh) WAKTU_PENUH.set(key, mulai);
     else { const k = h.pilih || 'rows'; j = { ...simpan, [k]: gabungBaris(simpan[k] || [], j[k] || [], r) }; }
-    for (const k of [...CACHE.keys()]) if (k.startsWith(co + '|')) CACHE.delete(k);
     CACHE.set(key, Promise.resolve(j));
     const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
     const tetapPosisi = fn => { const y = window.scrollY, w = $('.tbl-wrap.rpt'), top = w.scrollTop, kiri = w.scrollLeft; fn(); w.scrollTop = top; w.scrollLeft = kiri; window.scrollTo(0, y); };
@@ -589,8 +634,9 @@ async function segarkan() {
     infoPeriode();
     $('#autoInfo').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
   } catch (e) {
+    if (basi()) return;   // dibatalkan karena pengguna pindah: bukan kegagalan
     jeda = Math.min(JEDA_MAKS, jeda * 2);
-    if (!basi()) $('#autoInfo').textContent = `Gagal memperbarui, dicoba lagi dalam ${Math.round(jeda / 1000)} detik`;
+    $('#autoInfo').textContent = `Gagal memperbarui, dicoba lagi dalam ${Math.round(jeda / 1000)} detik`;
   }
 }
 async function putaranAuto() {
