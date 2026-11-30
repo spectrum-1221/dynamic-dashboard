@@ -423,27 +423,67 @@ async function rute() {
   tampil();
 }
 window.addEventListener('hashchange', rute);
-let NOMOR = 0;
+let NOMOR = 0, MEMUAT = false, SIDIK = '', SEGAR = null;
 async function tampil() {
   if (!HAL) return; const no = ++NOMOR, h = HAL; const { dari, sampai } = periode();
   $('#fInfo').textContent = `${tgl(dari)} – ${tgl(sampai)}`;
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
+  MEMUAT = true; SIDIK = '';
   try {
+    // tunggu auto refresh yang masih berjalan, supaya permintaan ke Zahir tidak paralel
+    if (SEGAR) await SEGAR; if (no !== NOMOR) return;
     const j = await ambil(h.cq); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
-    DATA = rows; banner('');
-    // pilihan filter dari data periode ini
-    if (h.sales) isiPilihan($('#fSales'), pasangan(rows, salesKey, salesNama), 'Semua salesman');
-    isiPilihan($('#fArea'), pasangan(rows, areaKey, areaNama), 'Semua ' + labelArea().toLowerCase());
-    if (h.gudang) isiPilihan($('#fGudang'), pasangan(rows, r => r.warehouse_id || TANPA, r => r.nama_gudang || '(tanpa gudang)'), 'Semua gudang tujuan');
-    gambarUlang();
+    pasangData(h, rows); MEMUAT = false;
   } catch (e) {
     if (no !== NOMOR) return;
+    MEMUAT = false;
     $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
     banner(`Data tidak bisa diambil: ${esc(e.message)}.` + (h.cq.startsWith('lap:') ? ' Data diambil dari API laporan Zahir; buka Pengaturan → "Cek respons API" untuk melihat jawaban Zahir.' : ''));
   }
 }
+function pasangData(h, rows) {
+  DATA = rows; SIDIK = JSON.stringify(rows); banner('');
+  // pilihan filter dari data periode ini
+  if (h.sales) isiPilihan($('#fSales'), pasangan(rows, salesKey, salesNama), 'Semua salesman');
+  isiPilihan($('#fArea'), pasangan(rows, areaKey, areaNama), 'Semua ' + labelArea().toLowerCase());
+  if (h.gudang) isiPilihan($('#fGudang'), pasangan(rows, r => r.warehouse_id || TANPA, r => r.nama_gudang || '(tanpa gudang)'), 'Semua gudang tujuan');
+  gambarUlang();
+}
 function gambarUlang() { if (HAL && DATA) HAL.render(DATA); }
+
+// ---- auto refresh ----
+// Jeda dihitung SETELAH pengambilan sebelumnya selesai, jadi permintaan tidak menumpuk. Layar hanya digambar ulang bila data berubah.
+const JEDA_AUTO = 10000;
+const bolehSegar = () => $('#fAuto').checked && !!st.token && !!HAL && !MEMUAT && !document.hidden
+  && !$('#app').classList.contains('hide') && !$('#pgDash').classList.contains('hide') && !$$('dialog').some(d => d.open);
+async function segarkan() {
+  const no = NOMOR, h = HAL, co = coKey(); const { dari, sampai } = periode(); const key = [co, h.cq, dari, sampai].join('|');
+  // hasil dibuang bila selama menunggu pengguna pindah halaman/periode/perusahaan, membuka rincian, atau keluar
+  const basi = () => no !== NOMOR || h !== HAL || co !== coKey() || !bolehSegar();
+  try {
+    const j = await api(`/laporan/${h.cq.slice(4)}?dari=${dari}&sampai=${sampai}`);
+    if (basi()) return;
+    for (const k of [...CACHE.keys()]) if (k.startsWith(co + '|')) CACHE.delete(k);
+    CACHE.set(key, Promise.resolve(j));
+    const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
+    if (JSON.stringify(rows) !== SIDIK) {
+      const y = window.scrollY, w = $('.tbl-wrap.rpt'), top = w.scrollTop, kiri = w.scrollLeft;
+      pasangData(h, rows);
+      w.scrollTop = top; w.scrollLeft = kiri; window.scrollTo(0, y);
+    } else banner('');
+    $('#autoInfo').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
+  } catch (e) {
+    if (!basi()) $('#autoInfo').textContent = 'Gagal memperbarui, dicoba lagi';
+  }
+}
+async function putaranAuto() {
+  if (bolehSegar()) { SEGAR = segarkan(); await SEGAR; SEGAR = null; }
+  setTimeout(putaranAuto, JEDA_AUTO);
+}
+$('#fAuto').checked = L.get('auto') !== '0';
+$('#fAuto').addEventListener('change', e => { L.set('auto', e.target.checked ? '1' : '0'); $('#autoInfo').textContent = ''; });
+setTimeout(putaranAuto, JEDA_AUTO);
 
 // 1) Penawaran harga — per salesman × area
 function pgPenawaran(all) {

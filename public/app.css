@@ -183,6 +183,7 @@ input:focus{outline:none;border-color:#66A8DD;box-shadow:0 0 0 3px rgba(27,116,1
 .filters .dd{display:flex;gap:6px}
 .filters .btn{height:38px}
 .f-info{margin-left:auto;align-self:center;color:var(--muted);font-size:13px}
+.f-auto{display:flex;align-items:center;gap:6px;align-self:center;color:var(--muted);font-size:13px}
 .banner{margin:16px 40px 0;padding:12px 16px;border-radius:12px;background:var(--amber-50);color:#6E4A07;font-size:14px;max-width:1360px}
 .page{padding-top:22px}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:18px}
