@@ -343,7 +343,7 @@ const TGL = /^\d{4}-\d{2}-\d{2}$/;
 function bulanan(d1, d2) { const out = []; let a = new Date(d1 + 'T00:00:00Z'); const end = new Date(d2 + 'T00:00:00Z'); while (a <= end) { const b = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 0)); out.push([a.toISOString().slice(0, 10), (b < end ? b : end).toISOString().slice(0, 10)]); a = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1)); } return out; }
 // ---------- laporan API Zahir (penawaran & pindah gudang) ----------
 // Diambil per bulan, semua halaman. Parameter period dicoba berurutan (BELUM TERVERIFIKASI nilai mana yang diterima tiap laporan); yang berhasil diingat per server.
-const PERIOD_OK = new Map();
+const PERIOD_OK = new Map(), RINCIAN = new Map();
 async function lapHalaman(a, jenis, d1, d2) {
   const L = LAP.LAPORAN[jenis]; const per = 500; const out = []; let first = null;
   const kunciP = jenis + '|' + hostOf(a.base);
@@ -381,12 +381,17 @@ app.get('/laporan/:jenis', async (req, res) => {
   if (!TGL.test(d1) || !TGL.test(d2) || d1 > d2) return res.status(400).json({ error: 'Periode tidak valid' });
   try {
     const bagian = []; for (const [x, y] of bulanan(d1, d2)) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y) });
-    const mentah = LAP.LAPORAN[jenis].saringUlang ? LAP.saringPeriode(bagian) : bagian.flatMap(b => b.catatan);
+    let mentah = LAP.LAPORAN[jenis].saringUlang ? LAP.saringPeriode(bagian) : bagian.flatMap(b => b.catatan), rinci = null;
+    if (LAP.LAPORAN[jenis].rincianPerDokumen) {
+      rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')) });
+      mentah = rinci.catatan;
+    }
     const peta = {}; const baris = LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
     const rows = AKSES.saringBaris(jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris), izin);
+    if (rinci) for (const r of rows) if (rinci.belum.has(r.nomor)) r.qty_belum = true;
     // contoh data mentah tidak tersaring, jadi saat manajemen akses aktif hanya untuk Admin
     const bolehContoh = req.query.cek === '1' && (!izin.aktif || izin.admin);
-    kirimJson(req, res, { rows, baris: jenis === 'pindah' ? undefined : AKSES.saringBaris(LAP.penawaranBaris(baris), izin), peta, mentah: izin.salesman ? undefined : mentah.length, contoh: bolehContoh ? mentah.slice(0, 2) : undefined, period: PERIOD_OK.get(jenis + '|' + hostOf(a.base)) ?? null });
+    kirimJson(req, res, { rows, baris: jenis === 'pindah' ? undefined : AKSES.saringBaris(LAP.penawaranBaris(baris), izin), peta, mentah: izin.salesman ? undefined : mentah.length, rincian: rinci && !izin.salesman ? rinci.info : undefined, contoh: bolehContoh ? mentah.slice(0, 2) : undefined, period: PERIOD_OK.get(jenis + '|' + hostOf(a.base)) ?? null });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 

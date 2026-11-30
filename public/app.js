@@ -205,7 +205,7 @@ async function cekLaporan(jenis) {
   try {
     const j = await api(`/laporan/${jenis}?dari=${dari}&sampai=${sampai}&cek=1`);
     const kosong = ['tanggal', 'nomor', 'nama_pelanggan', 'nama_salesman', 'nama_area', 'kode_produk', 'nama_produk', 'qty', 'nilai', 'gudang_asal', 'gudang_tujuan'].filter(f => !j.peta[f]);
-    el.textContent = `Periode ${dari} s/d ${sampai} · ${j.mentah} catatan mentah → ${j.rows.length} baris · period=${j.period ?? '(tanpa)'}\n\nKolom terbaca:\n` + Object.entries(j.peta).map(([k, v]) => `  ${k.padEnd(16)} ← ${v}`).join('\n') + (kosong.length ? `\n\nTidak ditemukan: ${kosong.join(', ')}` : '') + '\n\nContoh respons Zahir:\n' + JSON.stringify(j.contoh || [], null, 2);
+    el.textContent = `Periode ${dari} s/d ${sampai} · ${j.mentah} catatan mentah → ${j.rows.length} baris · period=${j.period ?? '(tanpa)'}${j.rincian ? `\nRincian per dokumen: perlu ${j.rincian.perlu}, terambil ${j.rincian.terambil}, belum ${j.rincian.kurang}${j.rincian.galat ? ' (' + j.rincian.galat + ')' : ''}` : ''}\n\nKolom terbaca:\n` + Object.entries(j.peta).map(([k, v]) => `  ${k.padEnd(16)} ← ${v}`).join('\n') + (kosong.length ? `\n\nTidak ditemukan: ${kosong.join(', ')}` : '') + '\n\nContoh respons Zahir:\n' + JSON.stringify(j.contoh || [], null, 2);
   } catch (e) { el.textContent = 'Gagal: ' + e.message; }
 }
 $('#btnCekPen').onclick = () => cekLaporan('penawaran'); $('#btnCekJual').onclick = () => cekLaporan('penjualan'); $('#btnCekPin').onclick = () => cekLaporan('pindah');
@@ -721,7 +721,8 @@ function pgPenawaran(all) {
     laporan({ judul: 'Penawaran per salesman × ' + A.toLowerCase(), mode: opsi, rows: g.sort((a, b) => a.sales.localeCompare(b.sales, 'id') || b.nilai - a.nilai),
       cols: [{ k: 'sales', label: 'Salesman' }, { k: 'area', label: A }, { k: 'n', label: 'Penawaran', num: true, fmt: n0, total: true }, { k: 'pel', label: 'Pelanggan', num: true, v: r => r.pel.size, fmt: n0 }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'rata', label: 'Rata-rata', num: true, v: r => r.n ? r.nilai / r.n : 0, fmt: rp }] });
   } else laporan({ judul: 'Daftar penawaran harga', mode: opsi, rows: [...rows].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))),
-    cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 'sales', label: 'Salesman', v: salesNama }, { k: 'area', label: A, v: areaNama }, { k: 'status', label: 'Status', html: r => r.status ? `<span class="st st-${esc(String(r.status).toLowerCase().replace(/[^a-z]/g, ''))}">${esc(r.status)}</span>` : '' }, { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }] });
+    cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 'sales', label: 'Salesman', v: salesNama }, { k: 'area', label: A, v: areaNama }, { k: 'status', label: 'Status', html: r => r.status ? `<span class="st st-${esc(String(r.status).toLowerCase().replace(/[^a-z]/g, ''))}">${esc(r.status)}</span>` : '' }, { k: 'qty', label: 'Qty', num: true, v: r => r.qty_belum ? '' : r.qty, fmt: v => v === '' ? '…' : qf(v), total: true }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }],
+    sub: rows.some(r => r.qty_belum) ? `Qty ${n0(rows.filter(r => r.qty_belum).length)} dokumen belum termuat (tanda …), jadi total qty belum lengkap.` : undefined });
 }
 function matriks(rows) {
   if (!rows.length) return '<div class="empty">Tidak ada penawaran pada periode ini.</div>';

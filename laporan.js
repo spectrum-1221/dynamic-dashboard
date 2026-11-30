@@ -6,7 +6,7 @@
 
 const LAPORAN = {
   // bukan API laporan: filter tanggalnya belum terverifikasi, jadi hasil disaring ulang di sini (lihat saringPeriode)
-  penawaran: { ep: '/api/v2/sales_quotations', query: {}, period: [null], saringUlang: true },
+  penawaran: { ep: '/api/v2/sales_quotations', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true },
   penjualan: { ep: '/api/v2/reports/sales_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   pindah: { ep: '/api/v2/reports/inventory_transfer_detail', query: {}, period: ['daily', null] },
 };
@@ -147,6 +147,40 @@ function saringPeriode(bagian) {
   const dalam = r => { const t = seragam(pecah(r), {})[0]?.tanggal; return !t || (t >= dari && t <= sampai); };
   return out.filter(dalam);
 }
+// Daftar transaksi bisa hanya berisi kepala dokumen (tanpa line_items, jadi tanpa qty): rinciannya diambil dari
+// <endpoint>/{id}, satu per satu karena Zahir memutus permintaan paralel. Hasilnya disimpan sampai dokumen berubah.
+const adaRincian = r => Array.isArray(r?.line_items) && r.line_items.some(x => x && x.quantity != null);
+// hanya kolom yang dipakai yang disimpan; master barang pada respons detail sangat besar
+const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
+  description: x.description, project: x.project && { name: x.project.name }, department: x.department && { name: x.department.name },
+  product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, category: x.product.category && { name: x.product.category.name } } });
+async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now }) {
+  const mulai = jam(), info = { perlu: 0, terambil: 0, kurang: 0, galat: '' }, belum = new Set(), out = [];
+  let berhenti = false, gagalBeruntun = 0;
+  for (const rec of catatan) {
+    if (!rec || adaRincian(rec) || !rec.id) { out.push(rec); continue; }
+    info.perlu++;
+    const k = kunci + '|' + rec.id, cap = String(rec.updated?.time || rec.updated_at || ''), ada = simpanan.get(k);
+    // tanpa cap waktu perubahan, simpanan hanya dipakai sebentar agar suntingan tetap terbaca
+    let d = ada && ada.cap === cap && jam() - ada.at < (cap ? 600000 : 60000) ? ada.d : null;
+    if (!d && !berhenti && jam() - mulai < batasMs) {
+      try {
+        const r = await ambil(rec.id), j = r.json?.line_items ? r.json : r.json?.data;
+        if (r.status < 300 && adaRincian(j)) {
+          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), employees: j.employees, project: j.project && { name: j.project.name } };
+          simpanan.delete(k); simpanan.set(k, { cap, at: jam(), d }); gagalBeruntun = 0;
+          if (simpanan.size > 5000) simpanan.delete(simpanan.keys().next().value);
+        } else {
+          info.galat = r.status < 300 ? 'detail tidak memuat line_items' : 'HTTP ' + r.status;
+          if (r.status === 401 || r.status === 403 || ++gagalBeruntun >= 3) berhenti = true;
+        }
+      } catch (e) { info.galat = e.message; if (++gagalBeruntun >= 3) berhenti = true; }
+    }
+    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project }); }
+    else { info.kurang++; belum.add(String(rec.number || '')); out.push(rec); }
+  }
+  return { catatan: out, info, belum };
+}
 const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results ?? j.data ?? j.items ?? j.rows)); if (Array.isArray(a)) return a; if (a && typeof a === 'object') { for (const v of Object.values(a)) if (Array.isArray(v)) return v; } return []; };
 
-module.exports = { LAPORAN, saringPeriode, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };
+module.exports = { LAPORAN, saringPeriode, lengkapiRincian, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };
