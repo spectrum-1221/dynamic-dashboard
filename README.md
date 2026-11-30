@@ -9,6 +9,7 @@ Dasbor kinerja sales dan pergerakan sample untuk Zahir ERP / Zahir Online. Polan
 
 | Menu | Isi | Sumber |
 |---|---|---|
+| Analitik | Penjualan vs nilai penawaran, kinerja per salesman, perubahan penjualan per pelanggan dan barang (butuh tombol Bandingkan). Rasio penjualan ÷ penawaran adalah perbandingan nilai, **bukan** konversi per dokumen | `sales_quotation_detail` + `sales_invoice_detail` |
 | Penawaran Harga | KPI penawaran; nilai per salesman; matriks salesman × area (proyek); daftar penawaran atau ringkasan per salesman × area | API `GET /api/v2/reports/sales_quotation_detail` |
 | Top Pelanggan | Top 15 pelanggan menurut nilai/qty barang **terjual**, dan penjualan per salesman. Laporan: Top 15 / Top 15 per salesman / Semua. Klik baris untuk melihat fakturnya | API `GET /api/v2/reports/sales_invoice_detail` |
 | Top Barang | Sama seperti Top Pelanggan, untuk barang terjual | API `sales_invoice_detail` |
@@ -19,7 +20,7 @@ Dasbor kinerja sales dan pergerakan sample untuk Zahir ERP / Zahir Online. Polan
 **Laporan detail** di setiap menu:
 - bisa diurutkan dan dicari;
 - punya baris total;
-- bisa diunduh sebagai CSV atau dicetak.
+- bisa diunduh sebagai CSV atau Excel (.xlsx), dicetak, atau dijadikan PDF lengkap dengan kartu dan grafik (lewat "Simpan sebagai PDF" di dialog cetak).
 
 ## Laporan API Zahir
 
@@ -53,6 +54,28 @@ Variabel lingkungan:
 - `ZAHIR_CLIENT_B64` (atau berkas `client.txt` di samping exe)
 - `ZAHIR_ALLOWED_HOSTS`
 - `DATA_ROOT`
+
+## Tim & Akses
+
+Mengatur peran (menu yang boleh dibuka; cakupan data: semua / tim / sendiri; boleh ekspor dan cetak), tim (daftar salesman), dan pengguna (email akun Zahir). Fitur ini **tidak aktif** sampai `ADMIN_EMAILS` diisi. Setelah aktif, semua pengguna harus login ulang, dan email yang belum didaftarkan Admin tidak bisa membuka data.
+
+| Variabel | Keterangan |
+|---|---|
+| `ADMIN_EMAILS` | Email akun Zahir yang menjadi Admin, pisahkan dengan koma |
+| `SESSION_SECRET` | Teks acak minimal 32 karakter. Wajib di Vercel |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Redis (Vercel Marketplace, Upstash). Wajib di Vercel. Di luar Vercel boleh kosong: disimpan di `akses.json` |
+| `AKSES_LOGIN_HOSTS` | Disarankan: host Zahir yang dipercaya untuk identitas login, mis. host perusahaan Anda saja |
+| `AKSES_KEY` | Opsional: nama kunci Redis |
+| `RSA_PRIVATE_KEY_B64` | Di Vercel diperlukan agar kunci login sama di semua instance |
+
+Batasan:
+- Peran dashboard tidak mengubah hak akses akun di API Zahir.
+- Pengaturan berlaku untuk seluruh instalasi, bukan per perusahaan.
+- Pembatasan menu di server berlaku per laporan; Top Pelanggan dan Top Barang memakai laporan yang sama.
+- Larangan ekspor diterapkan di tampilan; data yang sudah tampil tetap bisa disalin.
+- Cakupan tim/sendiri memakai salesman pertama pada dokumen, dan tidak mendapat menu Barang Diminta.
+- Jangan menyimpan perubahan dari dua Admin bersamaan; pengecekan versinya tidak atomik.
+- Server on-premise dengan domain sendiri perlu didaftarkan di `ZAHIR_ALLOWED_HOSTS` agar menerima client yang dikonfigurasi. Di Vercel, alamat lokal/privat ditolak.
 
 ## Pengaturan (per perusahaan, disimpan di browser)
 

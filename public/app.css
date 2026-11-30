@@ -468,3 +468,24 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .filters.hide+.f-ket{display:none}
 @media (max-width:900px){.filters .f{flex:1 1 140px}.f-aksi{width:100%;justify-content:flex-end}.f-ket{margin:6px 16px 0}}
 @media print{.f-aksi{display:none!important}.f-ket{justify-content:flex-start;margin:0 0 8px}}
+
+/* tim & akses, ekspor */
+.side [data-nav].hide{display:none}
+.card.set.akses{max-width:1200px}
+.akses input:not([type=checkbox]),.akses select{height:36px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font:14px var(--font);color:var(--ink);background:var(--card);max-width:100%}
+.cek-grup{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}
+.cek-grup label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.ak-tim{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;display:grid;gap:10px}
+.tanpa-ekspor #btnCsv,.tanpa-ekspor #btnXlsx,.tanpa-ekspor #btnPdf,.tanpa-ekspor #btnCetak,.tanpa-ekspor #btnCsvDrill{display:none!important}
+@media print{
+  .tanpa-ekspor .main{display:none!important}
+  body.cetak-lengkap{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.cetak-lengkap *{animation:none!important;transition:none!important}
+  body.cetak-lengkap .tren .ln{stroke-dashoffset:0!important}
+  body.cetak-lengkap .kpis{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.cetak-lengkap #charts{display:block!important}
+  body.cetak-lengkap #charts .card{break-inside:avoid;margin-bottom:12px}
+  body.cetak-lengkap #charts .seg,body.cetak-lengkap .top-right .icon-btn{display:none!important}
+  body.cetak-lengkap .top{display:flex!important;position:static}
+  body.cetak-lengkap .tren{max-width:100%}
+}

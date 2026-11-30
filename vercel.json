@@ -4,13 +4,15 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "functions": {
-    "api/index.js": { "maxDuration": 300, "includeFiles": "{server.js,laporan.js,package.json}" }
+    "api/index.js": { "maxDuration": 300, "includeFiles": "{server.js,laporan.js,akses.js,package.json}" }
   },
   "rewrites": [
     { "source": "/version", "destination": "/api" },
     { "source": "/setelan", "destination": "/api" },
     { "source": "/quit", "destination": "/api" },
     { "source": "/sesi", "destination": "/api" },
+    { "source": "/akses", "destination": "/api" },
+    { "source": "/akses/:path*", "destination": "/api" },
     { "source": "/auth/:path*", "destination": "/api" },
     { "source": "/laporan/:jenis", "destination": "/api" }
   ],

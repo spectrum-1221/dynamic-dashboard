@@ -17,13 +17,13 @@ async function post(url, body) {
   if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); Object.assign(e, { needHttpOk: j.needHttpOk, needHostOk: j.needHostOk, noClient: j.noClient, duplikat: j.duplikat, status: r.status }); throw e; }
   return j;
 }
-function hdr() { const h = { 'x-zahir-token': st.token, 'x-zahir-base': st.dataBase || st.server }; if (st.client) h['x-zahir-client'] = st.client; if (st.company?.id) h['x-zahir-company'] = st.company.id; if (st.slug) h['x-zahir-slug'] = st.slug; return h; }
+function hdr() { const h = { 'x-zahir-token': st.token, 'x-zahir-base': st.dataBase || st.server }; if (st.client) h['x-zahir-client'] = st.client; if (st.sesi) h['x-zahir-sesi'] = st.sesi; if (st.company?.id) h['x-zahir-company'] = st.company.id; if (st.slug) h['x-zahir-slug'] = st.slug; return h; }
 async function api(url, opt = {}) {
   const r = await fetch(url, { ...opt, headers: { ...hdr(), ...(opt.body ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) } });
   if (r.status === 401) { const j = await r.json().catch(() => ({})); keluar(j.error || 'Sesi berakhir — silakan login lagi'); throw new Error(j.error || 'Sesi berakhir'); }
   if (opt.raw) { if (!r.ok) throw new Error('HTTP ' + r.status); return r; }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.duplikat = j.duplikat; throw e; }
+  if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.duplikat = j.duplikat; e.status = r.status; throw e; }
   return j;
 }
 
@@ -69,14 +69,14 @@ $('#fLogin').addEventListener('submit', async e => {
         throw er;
       }
     }
-    st.server = r.server; st.token = r.me.access_token; st.me = r.me; st.client = r.client || $('#client').value.trim();
+    st.server = r.server; st.token = r.me.access_token; st.me = r.me; st.client = r.client || $('#client').value.trim(); st.sesi = r.sesi || '';
     L.set('server', $('#server').value.trim()); $('#password').value = '';
-    S.set('sess', { server: st.server, token: st.token, me: st.me, client: st.client });
+    S.set('sess', { server: st.server, token: st.token, me: st.me, client: st.client, sesi: st.sesi });
     masuk(); if (location.hash === '#/perusahaan') rute(); else location.hash = '#/perusahaan';
   } catch (er) { $('#loginErr').textContent = er.message; }
   finally { btn.disabled = false; btn.textContent = 'Masuk'; }
 });
-function keluar(pesan) { S.del('sess'); S.del('co'); st = { server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
+function keluar(pesan) { S.del('sess'); S.del('co'); CACHE.clear(); LALU = null; DATA = null; IZIN = null; AK = null; AK_UBAH = false; st = { sesi: '', server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
 $('#btnLogout').onclick = () => keluar(); $('#btnLogoutCo').onclick = () => keluar(); $('#btnBatalCo').onclick = () => { location.hash = '#/' + (TERAKHIR || 'penawaran'); };
 $('#btnSide').onclick = () => { $('#app').classList.toggle('mini'); L.set('mini', $('#app').classList.contains('mini') ? '1' : ''); };
 if (L.get('mini')) $('#app').classList.add('mini');
@@ -139,7 +139,10 @@ $('#btnReload').onclick = () => muatPerusahaan();
 async function bukaPerusahaan(c) {
   $('#coErr').textContent = 'Membuka ' + c.name + '…';
   let detail = c.raw;
-  try { detail = await post('/auth/company', { server: st.server, token: st.token, client: st.client, id: c.id, endpoint: st.coEndpoint }); } catch {}
+  try {
+    const r = await fetch('/auth/company', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(st.sesi ? { 'x-zahir-sesi': st.sesi } : {}) }, body: JSON.stringify({ server: st.server, token: st.token, client: st.client, id: c.id, endpoint: st.coEndpoint }) });
+    if (r.ok) { detail = await r.json(); st.sesi = r.headers.get('x-zahir-sesi') || st.sesi; }
+  } catch {}
   if (detail?.access_token) st.token = detail.access_token;
   st.slug = (findSlug(detail) || c.slug || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   st.company = { id: c.id, name: coName(detail) || c.name }; st.dataBase = st.server;
@@ -156,9 +159,25 @@ async function pakaiDatabase() {
     if (!ok) { st.dataBase = st.server; $('#coErr').textContent = 'Tidak bisa membuka database ini: ' + e.message; return; }
   }
   $('#coErr').textContent = '';
-  S.set('sess', { server: st.server, token: st.token, me: st.me, client: st.client });
+  S.set('sess', { server: st.server, token: st.token, me: st.me, client: st.client, sesi: st.sesi });
   S.set('co', { dataBase: st.dataBase, slug: st.slug, company: st.company });
-  tampilCo(); toast('Perusahaan aktif: ' + st.company.name); CACHE.clear(); muatSet(); if (location.hash === '#/penawaran') rute(); else location.hash = '#/penawaran';
+  tampilCo(); toast('Perusahaan aktif: ' + st.company.name); CACHE.clear(); LALU = null; IZIN = null; AK = null; AK_UBAH = false; muatSet(); if (location.hash === '#/penawaran') rute(); else location.hash = '#/penawaran';
+}
+
+/* ================= IZIN ================= */
+let IZIN = null, IZIN_AT = 0;
+async function muatIzin() { const i = await api('/akses/saya'); IZIN_AT = Date.now(); const beda = !!IZIN && JSON.stringify(IZIN) !== JSON.stringify(i); IZIN = i; pakaiIzin(); return beda; }
+function pakaiIzin() {
+  $$('[data-nav]').forEach(a => { const n = a.dataset.nav; if (n === 'akses') a.classList.toggle('hide', !!IZIN && IZIN.aktif && !IZIN.admin); else if (n !== 'pengaturan' && n !== 'perusahaan') a.classList.toggle('hide', !!IZIN && !IZIN.menu.includes(n)); });
+  document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
+}
+// izin berubah/dicabut: buang semua data tersimpan lalu bangun ulang tampilan
+function resetData() { CACHE.clear(); LALU = null; DATA = null; for (const s of ['#fSales', '#fArea', '#fGudang']) $(s).value = ''; $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $$('dialog').forEach(d => d.open && d.close()); }
+async function periksaIzin() {
+  if (!st.token || !IZIN || !IZIN.aktif || Date.now() - IZIN_AT < 60000) return;
+  IZIN_AT = Date.now();
+  try { if (await muatIzin()) { resetData(); rute(); } }
+  catch (e) { if (e.status === 403) { resetData(); IZIN = null; rute(); } }
 }
 
 /* ================= DASBOR ================= */
@@ -240,7 +259,7 @@ async function muatLalu(h) {
   const key = kunciLalu(h, p), lama = LALU && LALU.key === key ? LALU : null;
   if (lama && Date.now() - lama.at < UMUR_LALU) return false;
   try {
-    const j = await api(`/laporan/${h.cq.slice(4)}?dari=${p.dari}&sampai=${p.sampai}`);
+    const j = await ambilLap(h.cq.slice(4), p.dari, p.sampai);
     const rows = (h.pilih ? j[h.pilih] : j.rows) || [], sidik = JSON.stringify(rows);
     LALU = { key, rows, sidik, at: Date.now() };
     return !lama || lama.sidik !== sidik;
@@ -297,11 +316,19 @@ function satukan(bagian) {
   if (urut.some(j => j.baris)) out.baris = urut.flatMap(j => j.baris || []);
   return out;
 }
+// 'analitik' bukan laporan Zahir: gabungan penawaran (per dokumen) dan penjualan (per baris), diambil berurutan
+async function ambilLap(jenis, dari, sampai) {
+  const url = j => `/laporan/${j}?dari=${dari}&sampai=${sampai}`;
+  if (jenis !== 'analitik') return api(url(jenis));
+  const pen = await api(url('penawaran')), jual = await api(url('penjualan'));
+  const tandai = (rr, s) => (rr || []).map(r => ({ ...r, sumber: s, transaction_id: r.transaction_id ? s + ':' + r.transaction_id : '' }));
+  return { rows: [...tandai(pen.rows, 'pen'), ...tandai(jual.baris, 'jual')] };
+}
 async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal } = {}) {
   const daftar = urutanBulan(dari, sampai), bagian = [];
   for (const r of daftar) {
     if (batal && batal()) throw new Error('Pengambilan dibatalkan');
-    bagian.push({ r, j: await api(`/laporan/${jenis}?dari=${r.dari}&sampai=${r.sampai}`) });
+    bagian.push({ r, j: await ambilLap(jenis, r.dari, r.sampai) });
     if (kemajuan && bagian.length < daftar.length) kemajuan(satukan(bagian), bagian.length, daftar.length);
   }
   return satukan(bagian);
@@ -479,12 +506,15 @@ function gambarLaporan() {
 $('#dCari').addEventListener('input', () => gambarLaporan());
 const csvSel = v => { const t = String(v ?? ''); return /[",;\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
 function unduhCsv(nama, cols, rows) {
-  const isi = [cols.map(c => csvSel(c.label)).join(';'), ...rows.map(r => cols.map(c => { const v = c.v ? c.v(r) : r[c.k]; return csvSel(c.num ? String(num(v)).replace('.', ',') : v); }).join(';'))].join('\r\n');
+  const isi = [cols.map(c => csvSel(c.label)).join(';'), ...rows.map(r => cols.map(c => { const v = c.v ? c.v(r) : r[c.k]; return csvSel(c.num ? String(num(v)).replace('.', ',') : /^[=+\-@\t\r]/.test(String(v ?? '')) ? "'" + v : v); }).join(';'))].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + isi], { type: 'text/csv;charset=utf-8' })); a.download = nama + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const namaBerkas = () => { const { dari, sampai } = periode(); return `${RPT.judul.replace(/[^\w]+/g, '-').toLowerCase()}-${dari}-sd-${sampai}`; };
-$('#btnCsv').onclick = () => unduhCsv(namaBerkas(), RPT.cols, barisLaporan());
-$('#btnCetak').onclick = () => window.print();
+$('#btnCsv').onclick = () => { if (siapEkspor()) unduhCsv(namaBerkas(), RPT.cols, barisLaporan()); };
+$('#btnCetak').onclick = () => { if (siapEkspor()) window.print(); };
+$('#btnXlsx').onclick = unduhXlsx;
+$('#btnPdf').onclick = cetakPdf;
+pasangAkses();
 
 // ---- rincian (drill) ----
 let DRILL = null;
@@ -496,7 +526,7 @@ function rincian(judul, sub, cols, rows) {
   $('#drFoot').innerHTML = rows.length ? '<tr>' + cols.map((c, i) => `<td class="${c.num ? 'num' : ''}">${i === 0 ? n0(rows.length) + ' baris' : c.total ? esc((c.fmt || qf)(rows.reduce((s, r) => s + num(c.v ? c.v(r) : r[c.k]), 0))) : ''}</td>`).join('') + '</tr>' : '';
   $('#dlgData').showModal();
 }
-$('#btnCsvDrill').onclick = () => DRILL && unduhCsv(DRILL.judul.replace(/[^\w]+/g, '-').toLowerCase(), DRILL.cols, DRILL.rows);
+$('#btnCsvDrill').onclick = () => DRILL && bolehEkspor() && unduhCsv(DRILL.judul.replace(/[^\w]+/g, '-').toLowerCase(), DRILL.cols, DRILL.rows);
 
 // ---- filter ----
 const salesKey = r => r.salesman_id ? 'id:' + r.salesman_id : TANPA;
@@ -522,6 +552,7 @@ $('#btnMuat').onclick = () => { LALU = null; for (const k of [...CACHE.keys()]) 
 
 // ---- halaman ----
 const PAGES = {
+  analitik: { judul: 'Analitik & Laporan', cq: 'lap:analitik', sales: true, render: pgAnalitik },
   penawaran: { judul: 'Penawaran Harga', cq: 'lap:penawaran', sales: true, render: pgPenawaran },
   pelanggan: { judul: 'Top 15 Pelanggan per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgPelanggan },
   barang: { judul: 'Top 15 Barang per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgBarang },
@@ -536,9 +567,18 @@ async function rute() {
   $('#pilihCo').classList.toggle('hide', !pilih); $('#app').classList.toggle('hide', pilih);
   if (pilih) { $('#btnBatalCo').classList.toggle('hide', !st.company); if (!st.companies.length) muatPerusahaan(); else { gambarCo($('#coQ').value); $('#coQ').focus(); } return; }
   if (!SET) muatSet();
-  $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === (PAGES[seg] || seg === 'pengaturan' ? seg : 'penawaran')));
-  if (seg === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; $('#filters').classList.add('hide'); halaman('pgSet'); $('#sArea').value = SET.area; return; }
-  TERAKHIR = PAGES[seg] ? seg : 'penawaran'; HAL = PAGES[TERAKHIR];
+  if (!IZIN) {
+    halaman('pgDash'); $('#filters').classList.add('hide'); resetData(); HAL = null;
+    try { await muatIzin(); } catch (e) { pakaiIzin(); banner(esc(e.message)); return; }
+    banner(''); return rute();
+  }
+  // menu yang tidak diizinkan dialihkan ke menu pertama yang boleh
+  const tujuan = seg === 'pengaturan' || (seg === 'akses' && (!IZIN.aktif || IZIN.admin)) ? seg : PAGES[seg] && IZIN.menu.includes(seg) ? seg : IZIN.menu.includes('penawaran') ? 'penawaran' : IZIN.menu[0];
+  $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === tujuan));
+  if (!tujuan) { HAL = null; resetData(); halaman('pgDash'); $('#filters').classList.add('hide'); banner('Peran Anda belum memiliki menu. Hubungi Admin dashboard.'); return; }
+  if (tujuan === 'akses') { $('#pageTitle').textContent = 'Tim & Akses'; $('#filters').classList.add('hide'); banner(''); halaman('pgAkses'); bukaAkses(); return; }
+  if (tujuan === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; $('#filters').classList.add('hide'); halaman('pgSet'); $('#sArea').value = SET.area; return; }
+  TERAKHIR = tujuan; HAL = PAGES[TERAKHIR];
   $('#pageTitle').textContent = HAL.judul; $('#filters').classList.remove('hide'); halaman('pgDash');
   $('#fSalesW').classList.toggle('hide', !HAL.sales); $('#fGudangW').classList.toggle('hide', !HAL.gudang);
   $('#dCari').value = ''; window.scrollTo(0, 0);
@@ -573,6 +613,7 @@ async function tampil() {
   } catch (e) {
     if (no !== NOMOR) return;
     MEMUAT = false; SEBAGIAN = false; DATA = null;
+    if (e.status === 403 && IZIN?.aktif) { CACHE.clear(); LALU = null; }
     $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
     banner(`Data tidak bisa diambil: ${esc(e.message)}.` + (h.cq.startsWith('lap:') ? ' Data diambil dari API laporan Zahir; buka Pengaturan → "Cek respons API" untuk melihat jawaban Zahir.' : ''));
   }
@@ -620,7 +661,7 @@ async function segarkan() {
       if (await muatLalu(h) && !basi()) { gambarUlang(); infoPeriode(); }
       jeda = JEDA_AUTO; return;
     }
-    let j = penuh ? await ambilBertahap(h.cq.slice(4), dari, sampai, { batal: basi }) : await api(`/laporan/${h.cq.slice(4)}?dari=${r.dari}&sampai=${r.sampai}`);
+    let j = penuh ? await ambilBertahap(h.cq.slice(4), dari, sampai, { batal: basi }) : await ambilLap(h.cq.slice(4), r.dari, r.sampai);
     jeda = Math.min(JEDA_MAKS, Math.max(JEDA_AUTO, Date.now() - mulai));
     if (basi()) return;
     if (penuh) WAKTU_PENUH.set(key, mulai);
@@ -635,11 +676,13 @@ async function segarkan() {
     $('#autoInfo').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
   } catch (e) {
     if (basi()) return;   // dibatalkan karena pengguna pindah: bukan kegagalan
+    if (e.status === 403 && IZIN?.aktif) { resetData(); IZIN = null; rute(); return; }
     jeda = Math.min(JEDA_MAKS, jeda * 2);
     $('#autoInfo').textContent = `Gagal memperbarui, dicoba lagi dalam ${Math.round(jeda / 1000)} detik`;
   }
 }
 async function putaranAuto() {
+  if (!document.hidden) await periksaIzin();
   if (bolehSegar()) { SEGAR = segarkan(); await SEGAR; SEGAR = null; }
   setTimeout(putaranAuto, jeda);
 }

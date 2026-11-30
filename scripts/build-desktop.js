@@ -6,7 +6,7 @@ const pk = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const electronVersion = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'electron', 'package.json'), 'utf8')).version;
 fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(path.join(stage, 'build'), { recursive: true });
 fs.writeFileSync(path.join(stage, 'build-id.json'), JSON.stringify({ id: new Date().toISOString().slice(0, 16).replace('T', ' ') }));
-for (const f of ['server.js', 'laporan.js', 'package-lock.json']) if (fs.existsSync(path.join(root, f))) fs.copyFileSync(path.join(root, f), path.join(stage, f));
+for (const f of ['server.js', 'laporan.js', 'akses.js', 'package-lock.json']) if (fs.existsSync(path.join(root, f))) fs.copyFileSync(path.join(root, f), path.join(stage, f));
 for (const d of ['public', 'desktop']) fs.cpSync(path.join(root, d), path.join(stage, d), { recursive: true });
 fs.copyFileSync(path.join(root, 'build', 'icon.ico'), path.join(stage, 'build', 'icon.ico'));   // ikon installer/exe (buildResources)
 const spk = { name: pk.name, version: pk.version, description: pk.description, main: 'desktop/main.js', dependencies: pk.dependencies, ...(pk.overrides ? { overrides: pk.overrides } : {}), build: { ...pk.build, electronVersion, files: ['**/*'], directories: { output: path.join(root, 'dist', 'desktop'), buildResources: 'build' } } };

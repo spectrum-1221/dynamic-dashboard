@@ -6,7 +6,7 @@ const target = os === 'win' ? 'node18-win-x64' : os === 'mac' ? 'node18-macos-x6
 const outName = os === 'win' ? 'DynamicDashboard.exe' : 'dynamic-dashboard'; const out = path.join(root, 'dist', os, outName);
 fs.rmSync(stage, { recursive: true, force: true }); fs.mkdirSync(stage, { recursive: true });
 fs.writeFileSync(path.join(stage, 'build-id.json'), JSON.stringify({ id: new Date().toISOString().slice(0, 16).replace('T', ' ') }));
-for (const f of ['server.js', 'laporan.js', 'package.json', 'package-lock.json']) if (fs.existsSync(path.join(root, f))) fs.copyFileSync(path.join(root, f), path.join(stage, f));
+for (const f of ['server.js', 'laporan.js', 'akses.js', 'package.json', 'package-lock.json']) if (fs.existsSync(path.join(root, f))) fs.copyFileSync(path.join(root, f), path.join(stage, f));
 for (const d of ['public']) fs.cpSync(path.join(root, d), path.join(stage, d), { recursive: true });
 const pk = JSON.parse(fs.readFileSync(path.join(stage, 'package.json'), 'utf8'));
 pk.pkg = { assets: ['public/**/*', 'build-id.json', 'node_modules/**/*'] }; delete pk.devDependencies; delete pk.scripts;
