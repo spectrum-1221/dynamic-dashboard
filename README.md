@@ -10,7 +10,7 @@ Dasbor kinerja sales dan pergerakan sample untuk Zahir ERP / Zahir Online. Polan
 | Menu | Isi | Sumber |
 |---|---|---|
 | Analitik | Penjualan vs nilai penawaran, kinerja per salesman, perubahan penjualan per pelanggan dan barang (butuh tombol Bandingkan). Rasio penjualan ÷ penawaran adalah perbandingan nilai, **bukan** konversi per dokumen | `sales_quotations` + `sales_invoice_detail` |
-| Penawaran Harga | KPI penawaran; nilai per salesman; matriks salesman × area (proyek); daftar penawaran atau ringkasan per salesman × area | API `GET /api/v2/sales_quotations`; bila daftar tidak memuat `line_items`, qty diambil dari `/api/v2/sales_quotations/{id}` |
+| Penawaran Harga | KPI penawaran; nilai per salesman; matriks salesman × area (proyek); daftar penawaran atau ringkasan per salesman × area | API `GET /api/v2/sales_quotations`; bila daftar tidak memuat `line_items`, qty diambil dari `/api/v2/sales_quotations/{id}`. Nilai memakai `subtotal` (mata uang dasar), bukan `subtotal_origin` |
 | Top Pelanggan | Top 15 pelanggan menurut nilai/qty barang **terjual**, dan penjualan per salesman. Laporan: Top 15 / Top 15 per salesman / Semua. Klik baris untuk melihat fakturnya | API `GET /api/v2/reports/sales_invoice_detail` |
 | Top Barang | Sama seperti Top Pelanggan, untuk barang terjual | API `sales_invoice_detail` |
 | Barang Diminta | Semua pindah gudang, **tanpa syarat gudang** (sample = barang diminta). Top 15 barang menurut frekuensi (jumlah dokumen) atau qty, rekap per gudang tujuan, dan rincian dari gudang → ke gudang | API `GET /api/v2/reports/inventory_transfer_detail` |

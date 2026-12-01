@@ -403,7 +403,7 @@ app.get('/laporan/:jenis', async (req, res) => {
       rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
       mentah = rinci.catatan; tRincian = Date.now() - t0 - tDaftar;
     }
-    const peta = {}; const baris = LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
+    const peta = {}; const baris = rinci ? LAP.seragamDokumen(mentah, peta) : LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
     const rows = AKSES.saringBaris(jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris), izin);
     if (rinci) for (const r of rows) if (rinci.belum.has(r.nomor)) r.qty_belum = true;
     // contoh data mentah tidak tersaring, jadi saat manajemen akses aktif hanya untuk Admin

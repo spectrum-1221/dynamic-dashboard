@@ -110,6 +110,20 @@ function seragam(baris, peta) {
     return o;
   }).filter(o => o.nomor || o.kode_produk || o.nama_produk);
 }
+// Untuk catatan per dokumen (sales_quotations): harga pada line_items memakai mata uang dokumen, sedangkan `subtotal`
+// kepala dokumen sudah dalam mata uang dasar (`subtotal_origin` = mata uang dokumen). Nilai dokumen mengikuti `subtotal`,
+// dan nilai tiap barang dibagi sebanding; sisa pembulatan masuk ke baris terakhir.
+function seragamDokumen(catatan, peta) {
+  return catatan.flatMap(rec => {
+    const baris = seragam(pecah(rec), peta);
+    if (!isi(rec?.subtotal) || !baris.length) return baris;
+    const total = angka(rec.subtotal), jumlah = baris.reduce((s, b) => s + b.nilai, 0);
+    let sisa = total;
+    baris.forEach((b, i) => { b.nilai = i === baris.length - 1 ? sisa : jumlah ? b.nilai * total / jumlah : 0; sisa -= b.nilai; });
+    peta.nilai = 'subtotal';
+    return baris;
+  });
+}
 // penawaran: satu baris per dokumen
 function perDokumen(rows) {
   const m = new Map();
@@ -167,7 +181,7 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
       try {
         const r = await ambil(rec.id), j = r.json?.line_items ? r.json : r.json?.data;
         if (r.status < 300 && adaRincian(j)) {
-          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), employees: j.employees, project: j.project && { name: j.project.name } };
+          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { name: j.project.name } };
           simpanan.delete(k); simpanan.set(k, { cap, at: jam(), d }); gagalBeruntun = 0;
           if (simpanan.size > 20000) simpanan.delete(simpanan.keys().next().value);
         } else {
@@ -176,11 +190,11 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
         }
       } catch (e) { info.galat = e.message; if (++gagalBeruntun >= 3) berhenti = true; }
     }
-    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project }); }
+    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project }); }
     else { info.kurang++; belum.add(String(rec.number || '')); out.push(rec); }
   }
   return { catatan: out, info, belum };
 }
 const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results ?? j.data ?? j.items ?? j.rows)); if (Array.isArray(a)) return a; if (a && typeof a === 'object') { for (const v of Object.values(a)) if (Array.isArray(v)) return v; } return []; };
 
-module.exports = { LAPORAN, saringPeriode, lengkapiRincian, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };
+module.exports = { LAPORAN, saringPeriode, lengkapiRincian, seragamDokumen, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };
