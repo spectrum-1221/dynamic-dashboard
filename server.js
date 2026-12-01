@@ -344,8 +344,20 @@ function bulanan(d1, d2) { const out = []; let a = new Date(d1 + 'T00:00:00Z'); 
 // ---------- laporan API Zahir (penawaran & pindah gudang) ----------
 // Diambil per bulan, semua halaman. Parameter period dicoba berurutan (BELUM TERVERIFIKASI nilai mana yang diterima tiap laporan); yang berhasil diingat per server.
 const PERIOD_OK = new Map(), RINCIAN = new Map();
-async function lapHalaman(a, jenis, d1, d2) {
+// Bila API mengabaikan filter tanggal, tiap bulan menerima SELURUH daftar yang sama. Setelah ketahuan (dua bulan berbeda mengembalikan daftar identik),
+// daftar disimpan sebentar dan dipakai untuk bulan lain, jadi tidak diunduh ulang 12x. Hasil akhirnya sama persis (disaring lagi per periode).
+const AWAL_DAFTAR = new Map(), DAFTAR = new Map(), UMUR_DAFTAR = 60 * 1000, UMUR_TANDA = 6 * 3600 * 1000;
+const kunciDaftar = (a, jenis) => idOf(jenis, a.base, a.headers.slug || '', a.headers['X-Company-Id'] || '', a.token);
+function simpanDaftar(a, jenis, d1, out) {
+  if (!out.length) return;
+  const k = kunciDaftar(a, jenis), sig = JSON.stringify(out[0]).slice(0, 300) + '|' + out.length, lama = AWAL_DAFTAR.get(k);
+  const abaikan = !!lama && Date.now() - lama.at < UMUR_TANDA && (lama.abaikan || (lama.sig === sig && lama.d1 !== d1));
+  AWAL_DAFTAR.set(k, { sig, d1, abaikan, at: Date.now() });
+  if (abaikan) { DAFTAR.delete(k); DAFTAR.set(k, { at: Date.now(), rows: out }); while (DAFTAR.size > 12) DAFTAR.delete(DAFTAR.keys().next().value); }
+}
+async function lapHalaman(a, jenis, d1, d2, { segar = false } = {}) {
   const L = LAP.LAPORAN[jenis]; const per = 500; const out = []; let first = null;
+  if (L.saringUlang && !segar) { const m = DAFTAR.get(kunciDaftar(a, jenis)); if (m && Date.now() - m.at < UMUR_DAFTAR) { LAP_STAT.dariMemo++; return m.rows.slice(); } }
   const kunciP = jenis + '|' + hostOf(a.base);
   const urutan = PERIOD_OK.has(kunciP) ? [PERIOD_OK.get(kunciP)] : L.period;
   let periodPakai, lastErr = '';
@@ -370,8 +382,10 @@ async function lapHalaman(a, jenis, d1, d2) {
     const adaTotal = Number.isFinite(total) && total > 0;
     if (L.saringUlang ? (!rows.length || (tp ? page >= tp : adaTotal ? out.length >= total : rows.length < per)) : (rows.length < per || (tp && page >= tp) || (adaTotal && out.length >= total))) break;
   }
+  if (L.saringUlang) simpanDaftar(a, jenis, d1, out);
   return out;
 }
+const LAP_STAT = { dariMemo: 0 };
 app.get('/laporan/:jenis', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
   const jenis = req.params.jenis; if (!LAP.LAPORAN[jenis]) return res.status(404).json({ error: 'Laporan tidak dikenal' });
@@ -379,19 +393,24 @@ app.get('/laporan/:jenis', async (req, res) => {
   if (!AKSES.bolehLaporan(izin, jenis)) return res.status(403).json({ error: 'Peran Anda tidak memiliki akses ke laporan ini' });
   const d1 = String(req.query.dari || ''), d2 = String(req.query.sampai || '');
   if (!TGL.test(d1) || !TGL.test(d2) || d1 > d2) return res.status(400).json({ error: 'Periode tidak valid' });
+  // cepat=1: hanya daftar dokumen (rincian yang sudah tersimpan tetap dipakai; sisanya ditandai qty belum termuat). segar=1: lewati simpanan daftar.
+  const cepat = req.query.cepat === '1', segar = req.query.segar === '1', t0 = Date.now(); let tDaftar = 0, tRincian = 0;
   try {
-    const bagian = []; for (const [x, y] of bulanan(d1, d2)) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y) });
+    const bagian = []; for (const [x, y] of bulanan(d1, d2)) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y, { segar }) });
+    tDaftar = Date.now() - t0;
     let mentah = LAP.LAPORAN[jenis].saringUlang ? LAP.saringPeriode(bagian) : bagian.flatMap(b => b.catatan), rinci = null;
     if (LAP.LAPORAN[jenis].rincianPerDokumen) {
-      rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')) });
-      mentah = rinci.catatan;
+      rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
+      mentah = rinci.catatan; tRincian = Date.now() - t0 - tDaftar;
     }
     const peta = {}; const baris = LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
     const rows = AKSES.saringBaris(jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris), izin);
     if (rinci) for (const r of rows) if (rinci.belum.has(r.nomor)) r.qty_belum = true;
     // contoh data mentah tidak tersaring, jadi saat manajemen akses aktif hanya untuk Admin
     const bolehContoh = req.query.cek === '1' && (!izin.aktif || izin.admin);
-    kirimJson(req, res, { rows, baris: jenis === 'pindah' ? undefined : AKSES.saringBaris(LAP.penawaranBaris(baris), izin), peta, mentah: izin.salesman ? undefined : mentah.length, rincian: rinci && !izin.salesman ? rinci.info : undefined, contoh: bolehContoh ? mentah.slice(0, 2) : undefined, period: PERIOD_OK.get(jenis + '|' + hostOf(a.base)) ?? null });
+    const waktu = { total: Date.now() - t0, daftar: tDaftar, rincian: tRincian, cepat };
+    res.setHeader('Server-Timing', `daftar;dur=${tDaftar}, rincian;dur=${tRincian}, total;dur=${waktu.total}`);
+    kirimJson(req, res, { waktu, rows, baris: jenis === 'pindah' ? undefined : AKSES.saringBaris(LAP.penawaranBaris(baris), izin), peta, mentah: izin.salesman ? undefined : mentah.length, rincian: rinci && !izin.salesman ? rinci.info : undefined, contoh: bolehContoh ? mentah.slice(0, 2) : undefined, period: PERIOD_OK.get(jenis + '|' + hostOf(a.base)) ?? null });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 

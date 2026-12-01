@@ -269,6 +269,7 @@ async function muatLalu(h) {
     LALU = { key, rows: [], gagal: e.message, at: ulang }; return !lama;
   }
 }
+let WAKTU_MUAT = 0;   // lama pemuatan terakhir (ms), ditampilkan di bawah filter agar kelambatan mudah dilaporkan
 function infoPeriode() {
   const { dari, sampai } = periode(); let t = `${tgl(dari)} – ${tgl(sampai)}`;
   if (BANDING) {
@@ -276,6 +277,7 @@ function infoPeriode() {
     if (!p) t += ' · periode belum berjalan, tidak ada pembanding';
     else t += ` · dibandingkan: ${tgl(dari)} – ${tgl(p.akhir)} vs ${tgl(p.dari)} – ${tgl(p.sampai)}` + (!d ? ' (mengambil…)' : d.gagal ? ` (pembanding gagal diambil: ${d.gagal})` : '');
   }
+  if (WAKTU_MUAT && !MEMUAT) t += ` · dimuat dalam ${(WAKTU_MUAT / 1000).toLocaleString('id-ID', { maximumFractionDigits: 1 })} dtk`;
   $('#fInfo').textContent = t;
 }
 // persen naik/turun. poin=true untuk nilai yang sudah berupa persen (selisih dalam poin)
@@ -317,19 +319,28 @@ function satukan(bagian) {
   return out;
 }
 // 'analitik' bukan laporan Zahir: gabungan penawaran (per dokumen) dan penjualan (per baris), diambil berurutan
-async function ambilLap(jenis, dari, sampai) {
-  const url = j => `/laporan/${j}?dari=${dari}&sampai=${sampai}`;
-  if (jenis !== 'analitik') return api(url(jenis));
-  const pen = await api(url('penawaran')), jual = await api(url('penjualan'));
+async function ambilLap(jenis, dari, sampai, { cepat = false, segar = false, pakai } = {}) {
+  const url = (j, c) => `/laporan/${j}?dari=${dari}&sampai=${sampai}${c ? '&cepat=1' : ''}${segar ? '&segar=1' : ''}`;
+  if (jenis !== 'analitik') return api(url(jenis, cepat));
+  // penjualan tidak punya tahap cepat; hasilnya dipakai ulang antar tahap lewat 'pakai'
+  const kj = dari + '|' + sampai, pen = await api(url('penawaran', cepat)), jual = (!segar && pakai?.get(kj)) || await api(url('penjualan'));
+  if (pakai) pakai.set(kj, jual);
   const tandai = (rr, s) => (rr || []).map(r => ({ ...r, sumber: s, transaction_id: r.transaction_id ? s + ':' + r.transaction_id : '' }));
   return { rows: [...tandai(pen.rows, 'pen'), ...tandai(jual.baris, 'jual')] };
 }
-async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal } = {}) {
-  const daftar = urutanBulan(dari, sampai), bagian = [];
+// cepat=true (hanya untuk laporan yang butuh rincian per dokumen): tahap 1 mengambil DAFTAR dokumen semua bulan lebih dulu, sehingga angka utama
+// tampil jauh lebih cepat; tahap 2 melengkapi rincian (qty) bulan demi bulan, bulan berjalan dulu. Hasil akhirnya sama dengan pengambilan biasa.
+// Permintaan ke Zahir tetap berurutan. Bulan pertama selalu mengambil daftar terbaru; bulan berikutnya boleh memakai simpanan server.
+async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal, cepat = false } = {}) {
+  const daftar = urutanBulan(dari, sampai), pakai = new Map(); let awal = [], segar = true;
+  const cek = () => { if (batal && batal()) throw new Error('Pengambilan dibatalkan'); };
+  if (cepat) {
+    for (const r of daftar) { cek(); awal.push({ r, j: await ambilLap(jenis, r.dari, r.sampai, { cepat: true, segar, pakai }) }); segar = false; if (kemajuan) kemajuan(satukan(awal), awal.length, daftar.length, 'daftar'); }
+  }
+  const bagian = [];
   for (const r of daftar) {
-    if (batal && batal()) throw new Error('Pengambilan dibatalkan');
-    bagian.push({ r, j: await ambilLap(jenis, r.dari, r.sampai) });
-    if (kemajuan && bagian.length < daftar.length) kemajuan(satukan(bagian), bagian.length, daftar.length);
+    cek(); bagian.push({ r, j: await ambilLap(jenis, r.dari, r.sampai, { segar, pakai }) }); segar = false;
+    if (kemajuan && bagian.length < daftar.length) kemajuan(satukan([...bagian, ...awal.slice(bagian.length)]), bagian.length, daftar.length, cepat ? 'rincian' : 'bulan');
   }
   return satukan(bagian);
 }
@@ -342,7 +353,7 @@ function ambil(name, kemajuan) {
     WAKTU_PENUH.set(key, Date.now());
     // berhenti bila halaman/periode/perusahaan ini sudah tidak dipakai, supaya tidak membebani Zahir
     const batal = () => !st.token || !HAL || kunciData(HAL.cq) !== key;
-    CACHE.set(key, ambilBertahap(name.slice(4), dari, sampai, { batal, kemajuan: (...x) => { const fn = PENDENGAR.get(key); if (fn) fn(...x); } })
+    CACHE.set(key, ambilBertahap(name.slice(4), dari, sampai, { batal, cepat: /^(penawaran|analitik)$/.test(name.slice(4)), kemajuan: (...x) => { const fn = PENDENGAR.get(key); if (fn) fn(...x); } })
       .catch(e => { CACHE.delete(key); throw e; }));
   }
   return CACHE.get(key);
@@ -588,19 +599,21 @@ window.addEventListener('hashchange', rute);
 let NOMOR = 0, MEMUAT = false, SIDIK = '', SEGAR = null;
 async function tampil() {
   if (!HAL) return; const no = ++NOMOR, h = HAL;
-  infoPeriode();
+  WAKTU_MUAT = 0; infoPeriode();
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
   MEMUAT = true; SIDIK = ''; SEBAGIAN = false; DATA = null; banner('');
   let digambar = 0;
-  const kemajuan = (sementara, n, total) => {
+  const kemajuan = (sementara, n, total, tahap) => {
     if (no !== NOMOR) return;
-    const rows = (h.pilih ? sementara[h.pilih] : sementara.rows) || [], info = `Memuat ${n} dari ${total} bulan`;
+    const rows = (h.pilih ? sementara[h.pilih] : sementara.rows) || [];
+    const info = tahap === 'daftar' ? `Mengambil daftar dokumen ${n} dari ${total} bulan` : tahap === 'rincian' ? `Melengkapi rincian (qty) ${n} dari ${total} bulan` : `Memuat ${n} dari ${total} bulan`;
     const judul = $('#kpis .load .kl'); if (judul && !digambar) judul.textContent = info + '…';
     // gambar saat data pertama masuk, lalu paling sering tiap 1,5 detik
     if (rows.length && Date.now() - digambar >= 1500) { digambar = Date.now(); SEBAGIAN = true; pasangData(h, rows); }
-    if (digambar) banner(`${info}… angka di layar <b>belum lengkap</b>.`);
+    if (digambar) banner(tahap === 'rincian' ? `${info}… nilai penawaran sudah lengkap, <b>qty per dokumen</b> masih dilengkapi.` : `${info}… angka di layar <b>belum lengkap</b>.`);
   };
+  const mulaiMuat = Date.now();
   try {
     // tunggu auto refresh yang masih berjalan, supaya permintaan ke Zahir tidak paralel
     if (SEGAR && !CACHE.has(kunciData(h.cq))) await SEGAR; if (no !== NOMOR) return;
@@ -609,7 +622,7 @@ async function tampil() {
     // pembanding diambil setelah periode ini (berurutan, tidak paralel)
     const baru = await muatLalu(h); if (no !== NOMOR) return;
     if (baru) gambarUlang();
-    infoPeriode(); MEMUAT = false;
+    WAKTU_MUAT = Date.now() - mulaiMuat; infoPeriode(); MEMUAT = false;
   } catch (e) {
     if (no !== NOMOR) return;
     MEMUAT = false; SEBAGIAN = false; DATA = null;
@@ -661,7 +674,7 @@ async function segarkan() {
       if (await muatLalu(h) && !basi()) { gambarUlang(); infoPeriode(); }
       jeda = JEDA_AUTO; return;
     }
-    let j = penuh ? await ambilBertahap(h.cq.slice(4), dari, sampai, { batal: basi }) : await ambilLap(h.cq.slice(4), r.dari, r.sampai);
+    let j = penuh ? await ambilBertahap(h.cq.slice(4), dari, sampai, { batal: basi }) : await ambilLap(h.cq.slice(4), r.dari, r.sampai, { segar: true });
     jeda = Math.min(JEDA_MAKS, Math.max(JEDA_AUTO, Date.now() - mulai));
     if (basi()) return;
     if (penuh) WAKTU_PENUH.set(key, mulai);

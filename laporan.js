@@ -162,14 +162,14 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
     info.perlu++;
     const k = kunci + '|' + rec.id, cap = String(rec.updated?.time || rec.updated_at || ''), ada = simpanan.get(k);
     // tanpa cap waktu perubahan, simpanan hanya dipakai sebentar agar suntingan tetap terbaca
-    let d = ada && ada.cap === cap && jam() - ada.at < (cap ? 600000 : 60000) ? ada.d : null;
+    let d = ada && ada.cap === cap && jam() - ada.at < (cap ? 6 * 3600 * 1000 : 60000) ? ada.d : null;
     if (!d && !berhenti && jam() - mulai < batasMs) {
       try {
         const r = await ambil(rec.id), j = r.json?.line_items ? r.json : r.json?.data;
         if (r.status < 300 && adaRincian(j)) {
           d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), employees: j.employees, project: j.project && { name: j.project.name } };
           simpanan.delete(k); simpanan.set(k, { cap, at: jam(), d }); gagalBeruntun = 0;
-          if (simpanan.size > 5000) simpanan.delete(simpanan.keys().next().value);
+          if (simpanan.size > 20000) simpanan.delete(simpanan.keys().next().value);
         } else {
           info.galat = r.status < 300 ? 'detail tidak memuat line_items' : 'HTTP ' + r.status;
           if (r.status === 401 || r.status === 403 || ++gagalBeruntun >= 3) berhenti = true;
