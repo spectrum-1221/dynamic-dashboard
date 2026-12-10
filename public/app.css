@@ -504,3 +504,4 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .kolom .kp{font-size:10.5px;fill:var(--muted)}
 .kolom .kb{cursor:pointer;outline:none}
 .kolom .kb:hover .bb,.kolom .kb:focus-visible .bb{filter:brightness(1.15)}
+.leg.leg-s .kt{width:11px;height:11px;border-radius:3px}
