@@ -10,12 +10,12 @@ Dasbor kinerja sales dan pergerakan sample untuk Zahir ERP / Zahir Online. Polan
 | Menu | Isi | Sumber |
 |---|---|---|
 | Analitik | Penjualan vs nilai penawaran, kinerja per salesman, perubahan penjualan per pelanggan dan barang (butuh tombol Bandingkan). Rasio penjualan ÷ penawaran adalah perbandingan nilai, **bukan** konversi per dokumen | `sales_quotations` + `sales_invoice_detail` |
-| Penawaran Harga | KPI penawaran; nilai per salesman; matriks salesman × area (proyek); daftar penawaran atau ringkasan per salesman × area | API `GET /api/v2/sales_quotations`; bila daftar tidak memuat `line_items`, qty diambil dari `/api/v2/sales_quotations/{id}`. Nilai memakai `subtotal` (mata uang dasar), bukan `subtotal_origin` |
+| Penawaran Harga | KPI penawaran; nilai per salesman; grafik tren per salesman (satu garis per salesman; bisa diganti ke Total); daftar penawaran atau ringkasan per salesman × area | API `GET /api/v2/sales_quotations`; bila daftar tidak memuat `line_items`, qty diambil dari `/api/v2/sales_quotations/{id}`. Nilai memakai `subtotal` (mata uang dasar), bukan `subtotal_origin` |
 | Top Pelanggan | Top 15 pelanggan menurut nilai/qty barang **terjual**, dan penjualan per salesman. Laporan: Top 15 / Top 15 per salesman / Semua. Klik baris untuk melihat fakturnya | API `GET /api/v2/reports/sales_invoice_detail` |
 | Top Barang | Sama seperti Top Pelanggan, untuk barang terjual | API `sales_invoice_detail` |
 | Barang Diminta | Semua pindah gudang, **tanpa syarat gudang** (sample = barang diminta). Top 15 barang menurut frekuensi (jumlah dokumen) atau qty, rekap per gudang tujuan, dan rincian dari gudang → ke gudang | API `GET /api/v2/reports/inventory_transfer_detail` |
 
-**Filter global:** periode, salesman, area (= proyek Zahir; namanya bisa diganti di Pengaturan), dan gudang tujuan.
+**Filter global:** periode, salesman, area (= departemen Zahir; namanya bisa diganti di Pengaturan), dan gudang tujuan.
 
 **Laporan detail** di setiap menu:
 - bisa diurutkan dan dicari;
@@ -31,14 +31,16 @@ Cara pengambilan:
 
 Bentuk respons laporan **BELUM TERVERIFIKASI**. Karena itu aplikasi membacanya secara longgar:
 - data bersarang (transaksi → rincian), datar (`customer__name`), atau dikelompokkan per tanggal sama-sama dipecah sampai baris rincian;
-- setiap kolom dasbor dicari dari beberapa nama kandidat, misalnya `customer.name` / `contact.name`, `salesman.name`, `project.name`, `product.code`, `quantity`, `amount`, `origin_warehouse.name` / `from_warehouse.name`, `destination_warehouse.name` / `to_warehouse.name`;
+- setiap kolom dasbor dicari dari beberapa nama kandidat, misalnya `customer.name` / `contact.name`, `project.name` (salesman), `department.name` (area), `product.code`, `quantity`, `amount`, `origin_warehouse.name` / `from_warehouse.name`, `destination_warehouse.name` / `to_warehouse.name`;
 - daftar kandidatnya ada di `laporan.js`.
 
 Menu **Pengaturan → Cek respons API** menampilkan kolom Zahir yang terbaca untuk tiap kolom dasbor, beserta contoh respons mentah. Bila ada kolom yang tidak terbaca (misalnya salesman kosong), kirimkan isi layar itu untuk disesuaikan.
 
 ## Salesman
 
-Salesman diambil dari field `employees[].contact` pada transaksi, yaitu penawaran (`sales_quotations`) dan faktur penjualan (`sales_invoice_detail`). Ini sama dengan filter `employees[contact][id]` di API Zahir. Bila satu penawaran punya beberapa salesman, namanya digabung dengan koma dan yang dipakai untuk menyaring adalah salesman pertama.
+Salesman diambil dari **proyek** Zahir (`project.id` / `project.name`) pada transaksi: penawaran (`sales_quotations`) dan faktur penjualan (`sales_invoice_detail`). Setiap salesman dibuatkan satu proyek, sehingga proyek inilah yang dipakai untuk otorisasi Tim & Akses (salesman A tidak bisa melihat data salesman B). Proyek pada baris barang didahulukan; bila kosong dipakai proyek di kepala dokumen. Untuk penawaran, satu dokumen dihitung milik proyek baris pertamanya.
+
+**Area** diambil dari **departemen** Zahir (`department.name`).
 
 ## Menjalankan
 
@@ -73,10 +75,10 @@ Batasan:
 - Pengaturan berlaku untuk seluruh instalasi, bukan per perusahaan.
 - Pembatasan menu di server berlaku per laporan; Top Pelanggan dan Top Barang memakai laporan yang sama.
 - Larangan ekspor diterapkan di tampilan; data yang sudah tampil tetap bisa disalin.
-- Cakupan tim/sendiri memakai salesman pertama pada dokumen, dan tidak mendapat menu Barang Diminta.
+- Cakupan tim/sendiri memakai proyek (salesman) pada dokumen, dan tidak mendapat menu Barang Diminta.
 - Jangan menyimpan perubahan dari dua Admin bersamaan; pengecekan versinya tidak atomik.
 - Server on-premise dengan domain sendiri perlu didaftarkan di `ZAHIR_ALLOWED_HOSTS` agar menerima client yang dikonfigurasi. Di Vercel, alamat lokal/privat ditolak.
 
 ## Pengaturan (per perusahaan, disimpan di browser)
 
-- **Nama untuk proyek:** bawaan *Area*.
+- **Nama untuk departemen:** bawaan *Area*.

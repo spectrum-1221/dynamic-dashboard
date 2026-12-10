@@ -475,11 +475,72 @@ function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 
     <g class="ax">${ax}${xs}</g><g class="kols">${kol}</g>${bar ? '' : `${gl ? '' : `<path d="${area}" fill="url(#${gid})" class="ar"/>`}<path d="${garis}" class="ln" pathLength="1"/>${gl ? `<g class="dots">${pts.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="3.4"/>`).join('')}</g>` : ''}`}
     ${garisL}<g class="pk">${bar ? '' : `<circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/>`}<text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${bar ? pts[puncak][1] - 8 : Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
 }
+// perbandingan per salesman: satu garis per salesman (maks 6 teratas + "Lainnya") pada sumbu waktu yang sama dengan grafik tren
+let TREN_P = L.get('trenP') === 'total' ? 'total' : 'sales';   // pilihan grafik tren Penawaran Harga, diingat di browser
+const atas_ = seri => seri[0].vals.map((_, i) => seri.reduce((t, x) => t + x.vals[i], 0));
+function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = '#cT .card-b' } = {}) {
+  const E = ember(), keys = E.keys;
+  const urut = teratas(group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, ar: new Map() }), (g, r) => { const v = nilaiFn(r); g.value += v; if (r.nama_area) g.ar.set(r.nama_area, (g.ar.get(r.nama_area) || 0) + v); }), g => g.value, 999).filter(g => g.value)
+    .map(g => ({ ...g, area: [...g.ar].sort((a, b) => b[1] - a[1]).map(x => x[0])[0] || '' }));   // area = area dengan nilai terbesar
+  if (!urut.length) return '<div class="empty">Tidak ada data pada periode ini.</div>';
+  const pilih = urut.slice(0, maksSeri), sisa = urut.slice(maksSeri), idx = new Map(pilih.map((g, i) => [g.key, i]));
+  const seriS = pilih.map((g, i) => ({ ...g, warna: PALET[i % PALET.length], vals: keys.map(() => 0) }));
+  if (sisa.length) seriS.push({ key: null, label: `Lainnya (${sisa.length})`, warna: '#9AA7B5', lain: true, value: sisa.reduce((s, g) => s + g.value, 0), vals: keys.map(() => 0) });
+  const pos = new Map(keys.map((k, i) => [k, i]));
+  for (const r of rows) { const i = pos.get(E.kunci(r.tanggal)); if (i == null) continue; const n = idx.has(salesKey(r)) ? idx.get(salesKey(r)) : sisa.length ? seriS.length - 1 : -1; if (n >= 0) seriS[n].vals[i] += nilaiFn(r); }
+  const W = Math.max(320, (document.querySelector(el) || {}).clientWidth - 40 || 760), H = 250, pl = 56, pr = 14, pt = 14, pb = 30, iw = W - pl - pr, ih = H - pt - pb, nE = keys.length;
+  const maks = (() => { const m = Math.max(...(GRAFIK === 'area' ? atas_(seriS) : seriS.flatMap(s => s.vals)), 1); const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; })();
+  // jenis grafik mengikuti pilihan Line/Bar/Area; Bar = batang berkelompok (satu batang per salesman di tiap bulan/hari)
+  const bar = GRAFIK === 'bar', tumpuk = GRAFIK === 'area', nS = seriS.length;
+  // Area ditumpuk: batas atas tiap salesman = jumlah salesman di bawahnya + nilainya sendiri
+  const atas = []; seriS.forEach((x, n) => { atas[n] = x.vals.map((v, i) => v + (n ? atas[n - 1][i] : 0)); });
+  const X = i => nE === 1 || bar ? pl + (i + .5) * iw / nE : pl + i / (nE - 1) * iw, Y = v => pt + ih - v / maks * ih;
+  const ax = [0, .25, .5, .75, 1].map(f => `<line x1="${pl}" x2="${W - pr}" y1="${Y(maks * f)}" y2="${Y(maks * f)}"/><text x="${pl - 8}" y="${Y(maks * f) + 4}" text-anchor="end">${esc(fmt(maks * f).replace(/^Rp /, ''))}</text>`).join('');
+  const langkah = Math.ceil(nE / (E.harian ? 10 : 12));
+  const lbl = k => E.harian ? String(+k.slice(8)) + (k.slice(8) === '01' || k === keys[0] ? ' ' + BLN[+k.slice(5, 7) - 1] : '') : BLN[+k.slice(5, 7) - 1] + (k.endsWith('-01') || k === keys[0] ? ' ' + k.slice(2, 4) : '');
+  const xs = keys.map((k, i) => i % langkah ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(lbl(k))}</text>`).join('');
+  // batang berkelompok: tiap salesman punya posisi tetap di setiap bulan/hari (urutan sama dengan legenda)
+  const kel = iw / nE * .8, bw = Math.max(2, Math.min(34, (kel - (nS - 1) * 3) / nS));
+  const batang = !bar ? '' : seriS.map((x, n) => x.vals.map((v, i) => { if (!(v > 0)) return ''; const bx = X(i) - (nS * bw + (nS - 1) * 3) / 2 + n * (bw + 3), h = Math.max(3, pt + ih - Y(v));   // nilai kecil tetap terlihat
+    return `<rect class="bb" x="${bx.toFixed(1)}" y="${(pt + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, bw / 2).toFixed(1)}" fill="${x.warna}" style="--d:${Math.min(i, 24) * 18}ms"/>`; }).join('')).join('');
+  const bidang = !tumpuk ? '' : seriS.map((x, n) => { const up = atas[n].map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)), dn = (n ? atas[n - 1] : x.vals.map(() => 0)).map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).reverse();
+    return `<path d="M${up.join(' L')} L${dn.join(' L')} Z" fill="${x.warna}" fill-opacity=".72" stroke="${x.warna}" stroke-width="1.5" class="ar"/>`; }).join('');
+  const garis = bar ? batang : tumpuk ? bidang : seriS.map((s, n) => { const d = s.vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
+    return `<path d="${d}" class="ln${s.lain ? ' lain' : ''}" pathLength="1" style="--c:${s.warna};animation-delay:${n * 80}ms"/>${nE <= 31 ? s.vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.6" fill="${s.warna}"/>`).join('') : ''}`; }).join('');
+  const lebar = bar || nE === 1 ? iw / nE : iw / Math.max(1, nE - 1);
+  const hit = keys.map((k, i) => { const isi = seriS.map(s => [s.label, s.vals[i]]).sort((a, b) => b[1] - a[1]);
+    return `<g class="pt" data-tip="${esc(tipHtml(E.harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), isi.map(([l, v]) => [l, full(v)])))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide" style="--c:var(--muted)"/></g>`; }).join('');
+  const tot = seriS.reduce((s, x) => s + x.value, 0);
+  const leg = `<div class="leg leg-s">${seriS.map(s => `<span${s.key != null ? ` data-k="${esc(s.key)}" tabindex="0" role="button" title="Klik untuk menyaring salesman ini"` : ''}><i class="kt" style="background:${s.warna}"></i>${esc(s.label)}${s.area ? ' · ' + esc(s.area) : ''} <small>(${esc(fmt(s.value))})</small></span>`).join('')}</div>`;
+  return leg + `<svg class="tren tren-s" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><g class="ax">${ax}${xs}</g>${garis}${hit}</svg>`;
+}
+// grafik batang vertikal (kolom) per kategori: nilai di atas batang, nama di bawah; klik batang → callback(key)
+function kolom(items, { fmt = rpS, full = rp, el, kosong = 'Tidak ada data pada periode ini.', maks = 12 } = {}) {
+  if (!items.length) return `<div class="empty">${esc(kosong)}</div>`;
+  let isi = items.slice(0, maks); const sisa = items.slice(maks);
+  if (sisa.length) isi.push({ key: null, label: `Lainnya (${sisa.length})`, value: sisa.reduce((s, i) => s + i.value, 0), lain: true });
+  const tot = isi.reduce((s, i) => s + Math.abs(i.value), 0), n = isi.length;
+  const W = Math.max(280, (document.querySelector(el) || {}).clientWidth - 8 || 520), H = 250, pl = 8, pr = 8, pt = 26, pb = 46, iw = W - pl - pr, ih = H - pt - pb;
+  const mx = Math.max(...isi.map(i => Math.abs(i.value)), 1), slot = iw / n, bw = Math.min(56, slot * .62);
+  const potong = (t, m) => t.length > m ? t.slice(0, Math.max(1, m - 1)) + '…' : t, maxHuruf = Math.max(4, Math.floor(slot / 6.5));
+  const batang = isi.map((i, k) => {
+    const h = Math.max(4, Math.abs(i.value) / mx * ih), x = pl + k * slot + slot / 2, y = pt + ih - h, warna = i.lain ? '#9AA7B5' : PALET[k % PALET.length];
+    return `<g class="kb"${i.key != null ? ` data-k="${esc(i.key)}" tabindex="0" role="button"` : ''} data-tip="${esc(tipHtml(i.label, [['Nilai', full(i.value)], ...(i.sub ? [['', i.sub]] : []), ['Porsi dari total', pc(Math.abs(i.value), tot)]]))}">
+      <rect x="${(x - slot / 2).toFixed(1)}" y="${pt}" width="${slot.toFixed(1)}" height="${ih + pb}" fill="transparent"/>
+      <rect class="bb" x="${(x - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(6, bw / 2).toFixed(1)}" fill="${warna}" style="--d:${Math.min(k, 14) * 40}ms"/>
+      <text class="kv" x="${x.toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle">${esc(fmt(i.value))}</text>
+      <text class="kl" x="${x.toFixed(1)}" y="${(pt + ih + 18).toFixed(1)}" text-anchor="middle">${esc(potong(i.label, maxHuruf))}</text>
+      <text class="kp" x="${x.toFixed(1)}" y="${(pt + ih + 34).toFixed(1)}" text-anchor="middle">${pc(Math.abs(i.value), tot)}</text></g>`;
+  }).join('');
+  return `<svg class="tren kolom" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Grafik batang"><line class="dasar" x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}"/>${batang}</svg>`;
+}
+// tampilan kartu "per salesman" di Penawaran Harga: batang | donat | daftar (diingat di browser)
+let TAMPIL_S = ['kolom', 'donat', 'daftar'].includes(L.get('tampilS')) ? L.get('tampilS') : 'kolom';
 function ikatBars(el, klik) { if (!klik) return; el.querySelectorAll('[data-k]').forEach(li => { li.onclick = () => klik(li.dataset.k); li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klik(li.dataset.k); } }; }); }
 const card = (id, judul, sub, tools = '', cls = '') => `<div class="card${cls ? ' ' + cls : ''}" id="${id}"><div class="card-h"><div><h3>${esc(judul)}</h3>${sub ? `<p class="muted small">${sub}</p>` : ''}</div>${tools}</div><div class="card-b"></div></div>`;
 // jenis grafik tren (berlaku untuk semua menu, diingat di browser): area | line | bar
 const JENIS_GRAFIK = [['line', 'Line'], ['bar', 'Bar'], ['area', 'Area']];
-let GRAFIK = JENIS_GRAFIK.some(([v]) => v === L.get('grafik')) ? L.get('grafik') : 'area';
+let GRAFIK = JENIS_GRAFIK.some(([v]) => v === L.get('grafik')) ? L.get('grafik') : 'bar';   // bawaan Bar (batang berkelompok per salesman)
 const pilihGrafik = () => segHtml('gJenis', JENIS_GRAFIK, GRAFIK).replace('class="seg small"', 'class="seg small" title="Jenis grafik" aria-label="Jenis grafik"');
 document.addEventListener('change', e => { if (e.target && e.target.name === 'gJenis') { GRAFIK = e.target.value; L.set('grafik', GRAFIK); gambarUlang(); } });
 const segHtml = (id, opts, val) => `<div class="seg small" id="${id}" role="radiogroup">${opts.map(([v, t]) => `<label><input type="radio" name="${id}" value="${v}"${v === val ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>`;
@@ -721,12 +782,18 @@ function pgPenawaran(all) {
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   const satuSales = !!$('#fSales').value;
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
-  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : 'Semua salesman', pilihGrafik(), 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
-    + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
-  $('#cT .card-b').innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
+  // grafik tren: Total (satu garis, bisa dibandingkan dengan periode lalu) atau Per salesman (satu garis per salesman)
+  const perS = !satuSales && TREN_P === 'sales';
+  const alatT = `<div class="alat-t">${satuSales ? '' : segHtml('gTrenP', [['sales', 'Per salesman'], ['total', 'Total']], TREN_P)}${pilihGrafik()}</div>`;
+  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : perS ? 'Per salesman · klik nama untuk menyaring' : 'Semua salesman', alatT, 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring', segHtml('gTampilS', [['kolom', 'Batang'], ['donat', 'Donat'], ['daftar', 'Daftar']], TAMPIL_S)) + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring');
+  const ct = $('#cT .card-b');
+  if (perS) { ct.innerHTML = trenSalesman(rows, r => num(r.nilai), { el: '#cT .card-b' }); ikatBars(ct, k => { $('#fSales').value = k; gambarUlang(); }); }
+  else ct.innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
+  onSeg('gTrenP', v => { TREN_P = v; L.set('trenP', v); gambarUlang(); });
   const cd = $('#cD .card-b'); cd.innerHTML = donut(pa, { judulTengah: 'Total' }); ikatBars(cd, k => { $('#fArea').value = k; gambarUlang(); });
-  const ca = $('#cA .card-b'); ca.innerHTML = bars(teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), { avatar: 'inisial', klik: k => { $('#fSales').value = k; gambarUlang(); } }); ikatBars(ca, k => { $('#fSales').value = k; gambarUlang(); });
-  if (!satuSales) $('#cB .card-b').innerHTML = matriks(rows);
+  const ca = $('#cA .card-b'), dataS = teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), pilihS = k => { $('#fSales').value = k; gambarUlang(); };
+  ca.innerHTML = TAMPIL_S === 'daftar' ? bars(dataS, { avatar: 'inisial' }) : TAMPIL_S === 'donat' ? donut(dataS, { judulTengah: 'Total' }) : kolom(dataS, { el: '#cA .card-b' });
+  ikatBars(ca, pilihS); onSeg('gTampilS', v => { TAMPIL_S = v; L.set('tampilS', v); gambarUlang(); });
   const mode = VIEW.penawaran || 'dok';
   const opsi = { opts: [['dok', 'Per dokumen'], ['sa', `Per salesman × ${A.toLowerCase()}`]], val: mode, fn: v => { VIEW.penawaran = v; pgPenawaran(all); } };
   if (mode === 'sa') {
@@ -736,17 +803,6 @@ function pgPenawaran(all) {
   } else laporan({ judul: 'Daftar penawaran harga', mode: opsi, rows: [...rows].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))),
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 'sales', label: 'Salesman', v: salesNama }, { k: 'area', label: A, v: areaNama }, { k: 'status', label: 'Status', html: r => r.status ? `<span class="st st-${esc(String(r.status).toLowerCase().replace(/[^a-z]/g, ''))}">${esc(r.status)}</span>` : '' }, { k: 'qty', label: 'Qty', num: true, v: r => r.qty_belum ? '' : r.qty, fmt: v => v === '' ? '…' : qf(v), total: true }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }],
     sub: rows.some(r => r.qty_belum) ? `Qty ${n0(rows.filter(r => r.qty_belum).length)} dokumen belum termuat (tanda …), jadi total qty belum lengkap.` : undefined });
-}
-function matriks(rows) {
-  if (!rows.length) return '<div class="empty">Tidak ada penawaran pada periode ini.</div>';
-  const sales = teratas(group(rows, salesKey, r => ({ k: salesKey(r), t: salesNama(r), v: 0 }), (g, r) => g.v += num(r.nilai)), g => g.v, 30);
-  const areas = teratas(group(rows, areaKey, r => ({ k: areaKey(r), t: areaNama(r), v: 0 }), (g, r) => g.v += num(r.nilai)), g => g.v, 99);
-  const tampilA = areas.slice(0, 7), lain = areas.length > 7;
-  const sel = new Map(); for (const r of rows) { const ak = tampilA.some(a => a.k === areaKey(r)) ? areaKey(r) : '_lain'; const k = salesKey(r) + '|' + ak; sel.set(k, (sel.get(k) || 0) + num(r.nilai)); }
-  const max = Math.max(...sel.values(), 1);
-  const cell = v => v ? `<td class="num hm" style="--a:${(0.08 + v / max * 0.72).toFixed(3)}" title="${esc(rp(v))}">${esc(rpS(v))}</td>` : '<td class="num muted">—</td>';
-  return `<div class="tbl-wrap mx"><table class="tbl"><thead><tr><th>Salesman</th>${tampilA.map(a => `<th class="num" title="${esc(a.t)}">${esc(a.t.length > 18 ? a.t.slice(0, 17) + '…' : a.t)}</th>`).join('')}${lain ? '<th class="num">Lainnya</th>' : ''}<th class="num">Total</th></tr></thead><tbody>` +
-    sales.map(s => `<tr><td>${esc(s.t)}</td>${tampilA.map(a => cell(sel.get(s.k + '|' + a.k) || 0)).join('')}${lain ? cell(sel.get(s.k + '|_lain') || 0) : ''}<td class="num"><b title="${esc(rp(s.v))}">${esc(rpS(s.v))}</b></td></tr>`).join('') + '</tbody></table></div>';
 }
 
 // 2 & 3) Top 15 pelanggan / barang per salesman (faktur penjualan)

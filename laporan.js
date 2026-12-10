@@ -57,9 +57,12 @@ const K = {
   customer_id: ['customer.id', 'contact.id', 'induk.customer.id', 'induk.contact.id'],
   kode_pelanggan: ['customer.code', 'contact.code', 'customer_code', 'contact_code', 'induk.customer.code', 'induk.contact.code'],
   nama_pelanggan: ['customer.name', 'contact.name', 'customer_name', 'contact_name', 'customer.company_name', 'nama_pelanggan', 'customer', 'contact', 'induk.customer.name', 'induk.contact.name', 'induk.customer_name', 'induk.contact_name'],
-  salesman_id: ['employees.contact.id', 'employee.contact.id', 'salesman.id', 'induk.employees.contact.id', 'induk.employee.contact.id', 'induk.salesman.id'],
-  nama_salesman: ['employees.contact.name', 'employee.contact.name', 'induk.employees.contact.name', 'induk.employee.contact.name', 'salesman.name', 'salesmen.name', 'sales_person.name', 'salesperson.name', 'employee.name', 'salesman_name', 'sales_name', 'salesman', 'salesperson', 'induk.salesman.name', 'induk.salesmen.name', 'induk.employee.name', 'induk.salesman_name', 'induk.salesman'],
-  nama_area: ['project.name', 'project_name', 'nama_proyek', 'project', 'induk.project.name', 'induk.project_name', 'induk.project'],
+  // Salesman = PROYEK Zahir (tiap salesman dibuatkan satu proyek). Dipakai juga untuk otorisasi Tim & Akses (cakupan tim/sendiri),
+  // jadi id proyek didahulukan; nama proyek hanya cadangan bila id tidak ada di respons.
+  salesman_id: ['project.id', 'project_id', 'induk.project.id', 'induk.project_id'],
+  nama_salesman: ['project.name', 'project_name', 'nama_proyek', 'project', 'induk.project.name', 'induk.project_name', 'induk.project'],
+  // Area = DEPARTEMEN Zahir
+  nama_area: ['department.name', 'department_name', 'nama_departemen', 'department', 'induk.department.name', 'induk.department_name', 'induk.department'],
   nama_dept: ['department.name', 'department_name', 'department', 'induk.department.name', 'induk.department_name'],
   product_id: ['product.id', 'item.id'],
   kode_produk: ['product.code', 'product_code', 'item.code', 'kode_barang', 'kode_produk'],
@@ -166,7 +169,7 @@ function saringPeriode(bagian) {
 const adaRincian = r => Array.isArray(r?.line_items) && r.line_items.some(x => x && x.quantity != null);
 // hanya kolom yang dipakai yang disimpan; master barang pada respons detail sangat besar
 const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
-  description: x.description, project: x.project && { name: x.project.name }, department: x.department && { name: x.department.name },
+  description: x.description, project: x.project && { id: x.project.id, name: x.project.name }, department: x.department && { id: x.department.id, name: x.department.name },
   product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, category: x.product.category && { name: x.product.category.name } } });
 async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now }) {
   const mulai = jam(), info = { perlu: 0, terambil: 0, kurang: 0, galat: '' }, belum = new Set(), out = [];
@@ -181,7 +184,7 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
       try {
         const r = await ambil(rec.id), j = r.json?.line_items ? r.json : r.json?.data;
         if (r.status < 300 && adaRincian(j)) {
-          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { name: j.project.name } };
+          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name } };
           simpanan.delete(k); simpanan.set(k, { cap, at: jam(), d }); gagalBeruntun = 0;
           if (simpanan.size > 20000) simpanan.delete(simpanan.keys().next().value);
         } else {
@@ -190,7 +193,7 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
         }
       } catch (e) { info.galat = e.message; if (++gagalBeruntun >= 3) berhenti = true; }
     }
-    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project }); }
+    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department }); }
     else { info.kurang++; belum.add(String(rec.number || '')); out.push(rec); }
   }
   return { catatan: out, info, belum };
