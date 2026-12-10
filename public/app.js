@@ -100,6 +100,8 @@ function pick(obj, keys, depth = 0, seen = new Set()) {
 const findSlug = o => { const v = pick(o, ['slug', 'url', 'api_url', 'base_url', 'host', 'domain', 'subdomain']); return typeof v === 'string' && /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(:\d+)?/i.test(v) ? v : ''; };
 const coName = c => c?.company?.name || c?.name || c?.company_name || '(tanpa nama)';
 const coId = c => c?.company?.id || c?.id || c?.company_id;
+// endpoint user_companies/{id} butuh id BARIS user_companies (id level atas), bukan company.id; company.id hanya cadangan
+const idUserCo = c => [...new Set([c?.raw?.id, c?.raw?.user_company_id, c?.id, c?.raw?.company?.id, c?.raw?.company_id].filter(v => v != null && v !== '').map(String))];
 // status mengikuti MEMBERSHIP seperti halaman Pilih Perusahaan di Zahir ERP; perusahaan non-aktif tidak ditampilkan
 function normStatus(v) { const k = String(v ?? '').toLowerCase().replace(/[^a-z]/g, ''); if (!k) return ''; if (/inactive|notactive|nonactive|nonaktif|tidakaktif|disabled|suspend|deactiv/.test(k)) return 'INACTIVE'; if (k.includes('postsubscri')) return 'Post Subscribe'; if (k.includes('subscri') || k.includes('active')) return 'Active'; if (k.includes('trial')) return 'Trial'; if (k.includes('expire')) return 'Expired'; return String(v); }
 const badge = s => s ? `<span class="badge ${s === 'Active' ? 'active' : s === 'Trial' ? 'trial' : /Expired|Post/.test(s) ? 'expired' : ''}">${esc(s)}</span>` : '';
@@ -140,7 +142,7 @@ async function bukaPerusahaan(c) {
   $('#coErr').textContent = 'Membuka ' + c.name + '…';
   let detail = c.raw;
   try {
-    const r = await fetch('/auth/company', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(st.sesi ? { 'x-zahir-sesi': st.sesi } : {}) }, body: JSON.stringify({ server: st.server, token: st.token, client: st.client, id: c.id, endpoint: st.coEndpoint }) });
+    const r = await fetch('/auth/company', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(st.sesi ? { 'x-zahir-sesi': st.sesi } : {}) }, body: JSON.stringify({ server: st.server, token: st.token, client: st.client, id: c.id, ids: idUserCo(c), endpoint: st.coEndpoint }) });
     if (r.ok) { detail = await r.json(); st.sesi = r.headers.get('x-zahir-sesi') || st.sesi; }
   } catch {}
   if (detail?.access_token) st.token = detail.access_token;
