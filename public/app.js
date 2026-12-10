@@ -488,14 +488,21 @@ function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = 
   for (const r of rows) { const i = pos.get(E.kunci(r.tanggal)); if (i == null) continue; const n = idx.has(salesKey(r)) ? idx.get(salesKey(r)) : sisa.length ? seriS.length - 1 : -1; if (n >= 0) seriS[n].vals[i] += nilaiFn(r); }
   const W = Math.max(320, (document.querySelector(el) || {}).clientWidth - 40 || 760), H = 250, pl = 56, pr = 14, pt = 14, pb = 30, iw = W - pl - pr, ih = H - pt - pb, nE = keys.length;
   const maks = (() => { const m = Math.max(...seriS.flatMap(s => s.vals), 1); const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; })();
-  const X = i => nE === 1 ? pl + iw / 2 : pl + i / (nE - 1) * iw, Y = v => pt + ih - v / maks * ih;
+  // jenis grafik mengikuti pilihan Line/Bar/Area; Bar = batang berkelompok (satu batang per salesman di tiap bulan/hari)
+  const bar = GRAFIK === 'bar', nS = seriS.length;
+  const X = i => nE === 1 || bar ? pl + (i + .5) * iw / nE : pl + i / (nE - 1) * iw, Y = v => pt + ih - v / maks * ih;
   const ax = [0, .25, .5, .75, 1].map(f => `<line x1="${pl}" x2="${W - pr}" y1="${Y(maks * f)}" y2="${Y(maks * f)}"/><text x="${pl - 8}" y="${Y(maks * f) + 4}" text-anchor="end">${esc(fmt(maks * f).replace(/^Rp /, ''))}</text>`).join('');
   const langkah = Math.ceil(nE / (E.harian ? 10 : 12));
   const lbl = k => E.harian ? String(+k.slice(8)) + (k.slice(8) === '01' || k === keys[0] ? ' ' + BLN[+k.slice(5, 7) - 1] : '') : BLN[+k.slice(5, 7) - 1] + (k.endsWith('-01') || k === keys[0] ? ' ' + k.slice(2, 4) : '');
   const xs = keys.map((k, i) => i % langkah ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(lbl(k))}</text>`).join('');
-  const garis = seriS.map((s, n) => { const d = s.vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
+  // tiap bulan/hari hanya memberi tempat pada salesman yang punya nilai di situ, jadi batang tidak menipis karena slot kosong
+  const aktif = keys.map((_, i) => seriS.map((s, n) => n).filter(n => seriS[n].vals[i] > 0)), nMaks = Math.max(1, ...aktif.map(a => a.length));
+  const kel = iw / nE * .8, bw = Math.max(2, Math.min(34, (kel - (nMaks - 1) * 3) / nMaks));
+  const batang = !bar ? '' : aktif.map((a, i) => a.map((n, j) => { const v = seriS[n].vals[i], x = X(i) - (a.length * bw + (a.length - 1) * 3) / 2 + j * (bw + 3), h = Math.max(4, pt + ih - Y(v));   // nilai kecil tetap terlihat
+    return `<rect class="bb" x="${x.toFixed(1)}" y="${(pt + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(5, bw / 2).toFixed(1)}" fill="${seriS[n].warna}" style="--d:${Math.min(i, 24) * 18}ms"/>`; }).join('')).join('');
+  const garis = bar ? batang : seriS.map((s, n) => { const d = s.vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
     return `<path d="${d}" class="ln${s.lain ? ' lain' : ''}" pathLength="1" style="--c:${s.warna};animation-delay:${n * 80}ms"/>${nE <= 31 ? s.vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.6" fill="${s.warna}"/>`).join('') : ''}`; }).join('');
-  const lebar = iw / Math.max(1, nE - 1);
+  const lebar = bar || nE === 1 ? iw / nE : iw / Math.max(1, nE - 1);
   const hit = keys.map((k, i) => { const isi = seriS.map(s => [s.label, s.vals[i]]).sort((a, b) => b[1] - a[1]);
     return `<g class="pt" data-tip="${esc(tipHtml(E.harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), isi.map(([l, v]) => [l, full(v)])))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide" style="--c:var(--muted)"/></g>`; }).join('');
   const tot = seriS.reduce((s, x) => s + x.value, 0);
@@ -750,7 +757,7 @@ function pgPenawaran(all) {
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   // grafik tren: Total (satu garis, bisa dibandingkan dengan periode lalu) atau Per salesman (satu garis per salesman)
   const perS = !satuSales && TREN_P === 'sales';
-  const alatT = `<div class="alat-t">${satuSales ? '' : segHtml('gTrenP', [['sales', 'Per salesman'], ['total', 'Total']], TREN_P)}${perS ? '' : pilihGrafik()}</div>`;
+  const alatT = `<div class="alat-t">${satuSales ? '' : segHtml('gTrenP', [['sales', 'Per salesman'], ['total', 'Total']], TREN_P)}${pilihGrafik()}</div>`;
   $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : perS ? 'Per salesman · klik nama untuk menyaring' : 'Semua salesman', alatT, 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
     + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
   const ct = $('#cT .card-b');
