@@ -509,6 +509,28 @@ function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = 
   const leg = `<div class="leg leg-s">${seriS.map(s => `<span${s.key != null ? ` data-k="${esc(s.key)}" tabindex="0" role="button" title="Klik untuk menyaring salesman ini"` : ''}><i class="l" style="background:${s.warna}"></i>${esc(s.label)}<small>${esc(fmt(s.value))} · ${pc(s.value, tot)}</small></span>`).join('')}</div>`;
   return leg + `<svg class="tren tren-s" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><g class="ax">${ax}${xs}</g>${garis}${hit}</svg>`;
 }
+// grafik batang vertikal (kolom) per kategori: nilai di atas batang, nama di bawah; klik batang → callback(key)
+function kolom(items, { fmt = rpS, full = rp, el, kosong = 'Tidak ada data pada periode ini.', maks = 12 } = {}) {
+  if (!items.length) return `<div class="empty">${esc(kosong)}</div>`;
+  let isi = items.slice(0, maks); const sisa = items.slice(maks);
+  if (sisa.length) isi.push({ key: null, label: `Lainnya (${sisa.length})`, value: sisa.reduce((s, i) => s + i.value, 0), lain: true });
+  const tot = isi.reduce((s, i) => s + Math.abs(i.value), 0), n = isi.length;
+  const W = Math.max(280, (document.querySelector(el) || {}).clientWidth - 8 || 520), H = 250, pl = 8, pr = 8, pt = 26, pb = 46, iw = W - pl - pr, ih = H - pt - pb;
+  const mx = Math.max(...isi.map(i => Math.abs(i.value)), 1), slot = iw / n, bw = Math.min(56, slot * .62);
+  const potong = (t, m) => t.length > m ? t.slice(0, Math.max(1, m - 1)) + '…' : t, maxHuruf = Math.max(4, Math.floor(slot / 6.5));
+  const batang = isi.map((i, k) => {
+    const h = Math.max(4, Math.abs(i.value) / mx * ih), x = pl + k * slot + slot / 2, y = pt + ih - h, warna = i.lain ? '#9AA7B5' : PALET[k % PALET.length];
+    return `<g class="kb"${i.key != null ? ` data-k="${esc(i.key)}" tabindex="0" role="button"` : ''} data-tip="${esc(tipHtml(i.label, [['Nilai', full(i.value)], ...(i.sub ? [['', i.sub]] : []), ['Porsi dari total', pc(Math.abs(i.value), tot)]]))}">
+      <rect x="${(x - slot / 2).toFixed(1)}" y="${pt}" width="${slot.toFixed(1)}" height="${ih + pb}" fill="transparent"/>
+      <rect class="bb" x="${(x - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(6, bw / 2).toFixed(1)}" fill="${warna}" style="--d:${Math.min(k, 14) * 40}ms"/>
+      <text class="kv" x="${x.toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle">${esc(fmt(i.value))}</text>
+      <text class="kl" x="${x.toFixed(1)}" y="${(pt + ih + 18).toFixed(1)}" text-anchor="middle">${esc(potong(i.label, maxHuruf))}</text>
+      <text class="kp" x="${x.toFixed(1)}" y="${(pt + ih + 34).toFixed(1)}" text-anchor="middle">${pc(Math.abs(i.value), tot)}</text></g>`;
+  }).join('');
+  return `<svg class="tren kolom" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Grafik batang"><line class="dasar" x1="${pl}" x2="${W - pr}" y1="${pt + ih}" y2="${pt + ih}"/>${batang}</svg>`;
+}
+// tampilan kartu "per salesman" di Penawaran Harga: batang | donat | daftar (diingat di browser)
+let TAMPIL_S = ['kolom', 'donat', 'daftar'].includes(L.get('tampilS')) ? L.get('tampilS') : 'kolom';
 function ikatBars(el, klik) { if (!klik) return; el.querySelectorAll('[data-k]').forEach(li => { li.onclick = () => klik(li.dataset.k); li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klik(li.dataset.k); } }; }); }
 const card = (id, judul, sub, tools = '', cls = '') => `<div class="card${cls ? ' ' + cls : ''}" id="${id}"><div class="card-h"><div><h3>${esc(judul)}</h3>${sub ? `<p class="muted small">${sub}</p>` : ''}</div>${tools}</div><div class="card-b"></div></div>`;
 // jenis grafik tren (berlaku untuk semua menu, diingat di browser): area | line | bar
@@ -758,14 +780,16 @@ function pgPenawaran(all) {
   // grafik tren: Total (satu garis, bisa dibandingkan dengan periode lalu) atau Per salesman (satu garis per salesman)
   const perS = !satuSales && TREN_P === 'sales';
   const alatT = `<div class="alat-t">${satuSales ? '' : segHtml('gTrenP', [['sales', 'Per salesman'], ['total', 'Total']], TREN_P)}${pilihGrafik()}</div>`;
-  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : perS ? 'Per salesman · klik nama untuk menyaring' : 'Semua salesman', alatT, 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
+  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : perS ? 'Per salesman · klik nama untuk menyaring' : 'Semua salesman', alatT, 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring', segHtml('gTampilS', [['kolom', 'Batang'], ['donat', 'Donat'], ['daftar', 'Daftar']], TAMPIL_S)) + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
     + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
   const ct = $('#cT .card-b');
   if (perS) { ct.innerHTML = trenSalesman(rows, r => num(r.nilai), { el: '#cT .card-b' }); ikatBars(ct, k => { $('#fSales').value = k; gambarUlang(); }); }
   else ct.innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
   onSeg('gTrenP', v => { TREN_P = v; L.set('trenP', v); gambarUlang(); });
   const cd = $('#cD .card-b'); cd.innerHTML = donut(pa, { judulTengah: 'Total' }); ikatBars(cd, k => { $('#fArea').value = k; gambarUlang(); });
-  const ca = $('#cA .card-b'); ca.innerHTML = bars(teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), { avatar: 'inisial', klik: k => { $('#fSales').value = k; gambarUlang(); } }); ikatBars(ca, k => { $('#fSales').value = k; gambarUlang(); });
+  const ca = $('#cA .card-b'), dataS = teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), pilihS = k => { $('#fSales').value = k; gambarUlang(); };
+  ca.innerHTML = TAMPIL_S === 'daftar' ? bars(dataS, { avatar: 'inisial' }) : TAMPIL_S === 'donat' ? donut(dataS, { judulTengah: 'Total' }) : kolom(dataS, { el: '#cA .card-b' });
+  ikatBars(ca, pilihS); onSeg('gTampilS', v => { TAMPIL_S = v; L.set('tampilS', v); gambarUlang(); });
   if (!satuSales) $('#cB .card-b').innerHTML = matriks(rows);
   const mode = VIEW.penawaran || 'dok';
   const opsi = { opts: [['dok', 'Per dokumen'], ['sa', `Per salesman × ${A.toLowerCase()}`]], val: mode, fn: v => { VIEW.penawaran = v; pgPenawaran(all); } };
