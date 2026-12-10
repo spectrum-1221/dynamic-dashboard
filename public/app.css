@@ -495,3 +495,4 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .leg.leg-s span:hover,.leg.leg-s span:focus-visible{background:var(--line)}
 .leg.leg-s small{color:var(--muted);font-weight:500;margin-left:2px}
 .tren-s .ln{stroke-width:2.2}
+.alat-t{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}

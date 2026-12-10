@@ -476,7 +476,8 @@ function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 
     ${garisL}<g class="pk">${bar ? '' : `<circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/>`}<text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${bar ? pts[puncak][1] - 8 : Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
 }
 // perbandingan per salesman: satu garis per salesman (maks 6 teratas + "Lainnya") pada sumbu waktu yang sama dengan grafik tren
-function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = '#cS .card-b' } = {}) {
+let TREN_P = L.get('trenP') === 'total' ? 'total' : 'sales';   // pilihan grafik tren Penawaran Harga, diingat di browser
+function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = '#cT .card-b' } = {}) {
   const E = ember(), keys = E.keys;
   const urut = teratas(group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0 }), (g, r) => { g.value += nilaiFn(r); }), g => g.value, 999).filter(g => g.value);
   if (!urut.length) return '<div class="empty">Tidak ada data pada periode ini.</div>';
@@ -747,13 +748,17 @@ function pgPenawaran(all) {
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   const satuSales = !!$('#fSales').value;
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
-  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : 'Semua salesman', pilihGrafik(), 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
-    + (satuSales ? '' : card('cS', 'Perbandingan salesman', 'Nilai penawaran per salesman dari waktu ke waktu · klik nama untuk menyaring', '', 'span2'))
+  // grafik tren: Total (satu garis, bisa dibandingkan dengan periode lalu) atau Per salesman (satu garis per salesman)
+  const perS = !satuSales && TREN_P === 'sales';
+  const alatT = `<div class="alat-t">${satuSales ? '' : segHtml('gTrenP', [['sales', 'Per salesman'], ['total', 'Total']], TREN_P)}${perS ? '' : pilihGrafik()}</div>`;
+  $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : perS ? 'Per salesman · klik nama untuk menyaring' : 'Semua salesman', alatT, 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
     + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
-  $('#cT .card-b').innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
+  const ct = $('#cT .card-b');
+  if (perS) { ct.innerHTML = trenSalesman(rows, r => num(r.nilai), { el: '#cT .card-b' }); ikatBars(ct, k => { $('#fSales').value = k; gambarUlang(); }); }
+  else ct.innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
+  onSeg('gTrenP', v => { TREN_P = v; L.set('trenP', v); gambarUlang(); });
   const cd = $('#cD .card-b'); cd.innerHTML = donut(pa, { judulTengah: 'Total' }); ikatBars(cd, k => { $('#fArea').value = k; gambarUlang(); });
   const ca = $('#cA .card-b'); ca.innerHTML = bars(teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), { avatar: 'inisial', klik: k => { $('#fSales').value = k; gambarUlang(); } }); ikatBars(ca, k => { $('#fSales').value = k; gambarUlang(); });
-  if (!satuSales) { const cs = $('#cS .card-b'); cs.innerHTML = trenSalesman(rows, r => num(r.nilai)); ikatBars(cs, k => { $('#fSales').value = k; gambarUlang(); }); }
   if (!satuSales) $('#cB .card-b').innerHTML = matriks(rows);
   const mode = VIEW.penawaran || 'dok';
   const opsi = { opts: [['dok', 'Per dokumen'], ['sa', `Per salesman × ${A.toLowerCase()}`]], val: mode, fn: v => { VIEW.penawaran = v; pgPenawaran(all); } };
