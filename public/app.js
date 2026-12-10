@@ -475,6 +475,32 @@ function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 
     <g class="ax">${ax}${xs}</g><g class="kols">${kol}</g>${bar ? '' : `${gl ? '' : `<path d="${area}" fill="url(#${gid})" class="ar"/>`}<path d="${garis}" class="ln" pathLength="1"/>${gl ? `<g class="dots">${pts.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="3.4"/>`).join('')}</g>` : ''}`}
     ${garisL}<g class="pk">${bar ? '' : `<circle cx="${pts[puncak][0]}" cy="${pts[puncak][1]}" r="6"/>`}<text x="${Math.min(W - pr - 4, Math.max(pl + 4, pts[puncak][0]))}" y="${bar ? pts[puncak][1] - 8 : Math.max(pt + 12, pts[puncak][1] - 16)}" text-anchor="middle">${esc(fmt(vals[puncak]))}</text></g>${hit}</svg>`;
 }
+// perbandingan per salesman: satu garis per salesman (maks 6 teratas + "Lainnya") pada sumbu waktu yang sama dengan grafik tren
+function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = '#cS .card-b' } = {}) {
+  const E = ember(), keys = E.keys;
+  const urut = teratas(group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0 }), (g, r) => { g.value += nilaiFn(r); }), g => g.value, 999).filter(g => g.value);
+  if (!urut.length) return '<div class="empty">Tidak ada data pada periode ini.</div>';
+  const pilih = urut.slice(0, maksSeri), sisa = urut.slice(maksSeri), idx = new Map(pilih.map((g, i) => [g.key, i]));
+  const seriS = pilih.map((g, i) => ({ ...g, warna: PALET[i % PALET.length], vals: keys.map(() => 0) }));
+  if (sisa.length) seriS.push({ key: null, label: `Lainnya (${sisa.length})`, warna: '#9AA7B5', lain: true, value: sisa.reduce((s, g) => s + g.value, 0), vals: keys.map(() => 0) });
+  const pos = new Map(keys.map((k, i) => [k, i]));
+  for (const r of rows) { const i = pos.get(E.kunci(r.tanggal)); if (i == null) continue; const n = idx.has(salesKey(r)) ? idx.get(salesKey(r)) : sisa.length ? seriS.length - 1 : -1; if (n >= 0) seriS[n].vals[i] += nilaiFn(r); }
+  const W = Math.max(320, (document.querySelector(el) || {}).clientWidth - 40 || 760), H = 250, pl = 56, pr = 14, pt = 14, pb = 30, iw = W - pl - pr, ih = H - pt - pb, nE = keys.length;
+  const maks = (() => { const m = Math.max(...seriS.flatMap(s => s.vals), 1); const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; })();
+  const X = i => nE === 1 ? pl + iw / 2 : pl + i / (nE - 1) * iw, Y = v => pt + ih - v / maks * ih;
+  const ax = [0, .25, .5, .75, 1].map(f => `<line x1="${pl}" x2="${W - pr}" y1="${Y(maks * f)}" y2="${Y(maks * f)}"/><text x="${pl - 8}" y="${Y(maks * f) + 4}" text-anchor="end">${esc(fmt(maks * f).replace(/^Rp /, ''))}</text>`).join('');
+  const langkah = Math.ceil(nE / (E.harian ? 10 : 12));
+  const lbl = k => E.harian ? String(+k.slice(8)) + (k.slice(8) === '01' || k === keys[0] ? ' ' + BLN[+k.slice(5, 7) - 1] : '') : BLN[+k.slice(5, 7) - 1] + (k.endsWith('-01') || k === keys[0] ? ' ' + k.slice(2, 4) : '');
+  const xs = keys.map((k, i) => i % langkah ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(lbl(k))}</text>`).join('');
+  const garis = seriS.map((s, n) => { const d = s.vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
+    return `<path d="${d}" class="ln${s.lain ? ' lain' : ''}" pathLength="1" style="--c:${s.warna};animation-delay:${n * 80}ms"/>${nE <= 31 ? s.vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.6" fill="${s.warna}"/>`).join('') : ''}`; }).join('');
+  const lebar = iw / Math.max(1, nE - 1);
+  const hit = keys.map((k, i) => { const isi = seriS.map(s => [s.label, s.vals[i]]).sort((a, b) => b[1] - a[1]);
+    return `<g class="pt" data-tip="${esc(tipHtml(E.harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), isi.map(([l, v]) => [l, full(v)])))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide" style="--c:var(--muted)"/></g>`; }).join('');
+  const tot = seriS.reduce((s, x) => s + x.value, 0);
+  const leg = `<div class="leg leg-s">${seriS.map(s => `<span${s.key != null ? ` data-k="${esc(s.key)}" tabindex="0" role="button" title="Klik untuk menyaring salesman ini"` : ''}><i class="l" style="background:${s.warna}"></i>${esc(s.label)}<small>${esc(fmt(s.value))} · ${pc(s.value, tot)}</small></span>`).join('')}</div>`;
+  return leg + `<svg class="tren tren-s" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><g class="ax">${ax}${xs}</g>${garis}${hit}</svg>`;
+}
 function ikatBars(el, klik) { if (!klik) return; el.querySelectorAll('[data-k]').forEach(li => { li.onclick = () => klik(li.dataset.k); li.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klik(li.dataset.k); } }; }); }
 const card = (id, judul, sub, tools = '', cls = '') => `<div class="card${cls ? ' ' + cls : ''}" id="${id}"><div class="card-h"><div><h3>${esc(judul)}</h3>${sub ? `<p class="muted small">${sub}</p>` : ''}</div>${tools}</div><div class="card-b"></div></div>`;
 // jenis grafik tren (berlaku untuk semua menu, diingat di browser): area | line | bar
@@ -722,10 +748,12 @@ function pgPenawaran(all) {
   const satuSales = !!$('#fSales').value;
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   $('#charts').innerHTML = card('cT', 'Tren nilai penawaran', satuSales ? $('#fSales').selectedOptions[0].textContent : 'Semua salesman', pilihGrafik(), 'span2') + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring') + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring')
+    + (satuSales ? '' : card('cS', 'Perbandingan salesman', 'Nilai penawaran per salesman dari waktu ke waktu · klik nama untuk menyaring', '', 'span2'))
     + (satuSales ? '' : card('cB', `Salesman × ${A.toLowerCase()}`, 'Nilai penawaran; warna makin pekat makin besar', '', 'span2'));
   $('#cT .card-b').innerHTML = tren(rows, r => num(r.nilai), { label: 'Nilai penawaran', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
   const cd = $('#cD .card-b'); cd.innerHTML = donut(pa, { judulTengah: 'Total' }); ikatBars(cd, k => { $('#fArea').value = k; gambarUlang(); });
   const ca = $('#cA .card-b'); ca.innerHTML = bars(teratas(perSales, g => g.value, 50).map(g => ({ ...g, sub: n0(g.n) + ' penawaran' })), { avatar: 'inisial', klik: k => { $('#fSales').value = k; gambarUlang(); } }); ikatBars(ca, k => { $('#fSales').value = k; gambarUlang(); });
+  if (!satuSales) { const cs = $('#cS .card-b'); cs.innerHTML = trenSalesman(rows, r => num(r.nilai)); ikatBars(cs, k => { $('#fSales').value = k; gambarUlang(); }); }
   if (!satuSales) $('#cB .card-b').innerHTML = matriks(rows);
   const mode = VIEW.penawaran || 'dok';
   const opsi = { opts: [['dok', 'Per dokumen'], ['sa', `Per salesman × ${A.toLowerCase()}`]], val: mode, fn: v => { VIEW.penawaran = v; pgPenawaran(all); } };

@@ -489,3 +489,9 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
   body.cetak-lengkap .top{display:flex!important;position:static}
   body.cetak-lengkap .tren{max-width:100%}
 }
+/* perbandingan salesman (Penawaran Harga) */
+.leg.leg-s{flex-wrap:wrap;justify-content:flex-start;gap:8px 18px;pointer-events:auto;margin-bottom:10px}
+.leg.leg-s span{cursor:pointer;border-radius:6px;padding:2px 4px}
+.leg.leg-s span:hover,.leg.leg-s span:focus-visible{background:var(--line)}
+.leg.leg-s small{color:var(--muted);font-weight:500;margin-left:2px}
+.tren-s .ln{stroke-width:2.2}
