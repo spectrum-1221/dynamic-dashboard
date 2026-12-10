@@ -501,16 +501,18 @@ function trenSalesman(rows, nilaiFn, { fmt = rpS, full = rp, maksSeri = 6, el = 
   const langkah = Math.ceil(nE / (E.harian ? 10 : 12));
   const lbl = k => E.harian ? String(+k.slice(8)) + (k.slice(8) === '01' || k === keys[0] ? ' ' + BLN[+k.slice(5, 7) - 1] : '') : BLN[+k.slice(5, 7) - 1] + (k.endsWith('-01') || k === keys[0] ? ' ' + k.slice(2, 4) : '');
   const xs = keys.map((k, i) => i % langkah ? '' : `<text x="${X(i)}" y="${H - 8}" text-anchor="middle">${esc(lbl(k))}</text>`).join('');
-  // batang berkelompok: tiap salesman punya posisi tetap di setiap bulan/hari (urutan sama dengan legenda)
+  // batang berkelompok: di tiap bulan/hari hanya salesman yang punya nilai yang digambar, urut seperti legenda, dan kelompoknya
+  // dipusatkan di bawah label bulan (jadi tidak ada celah kosong / batang yang bergeser bila salesman lain tidak punya penawaran)
   const kel = iw / nE * .8, bw = Math.max(2, Math.min(34, (kel - (nS - 1) * 3) / nS));
-  const batang = !bar ? '' : seriS.map((x, n) => x.vals.map((v, i) => { if (!(v > 0)) return ''; const bx = X(i) - (nS * bw + (nS - 1) * 3) / 2 + n * (bw + 3), h = Math.max(3, pt + ih - Y(v));   // nilai kecil tetap terlihat
-    return `<rect class="bb" x="${bx.toFixed(1)}" y="${(pt + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, bw / 2).toFixed(1)}" fill="${x.warna}" style="--d:${Math.min(i, 24) * 18}ms"/>`; }).join('')).join('');
+  const batang = !bar ? '' : keys.map((_, i) => { const ada = seriS.filter(x => x.vals[i] > 0), lebarK = ada.length * bw + (ada.length - 1) * 3;
+    return ada.map((x, j) => { const v = x.vals[i], bx = X(i) - lebarK / 2 + j * (bw + 3), h = Math.max(3, pt + ih - Y(v));   // nilai kecil tetap terlihat
+      return `<rect class="bb" x="${bx.toFixed(1)}" y="${(pt + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, bw / 2).toFixed(1)}" fill="${x.warna}" style="--d:${Math.min(i, 24) * 18}ms"/>`; }).join(''); }).join('');
   const bidang = !tumpuk ? '' : seriS.map((x, n) => { const up = atas[n].map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)), dn = (n ? atas[n - 1] : x.vals.map(() => 0)).map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).reverse();
     return `<path d="M${up.join(' L')} L${dn.join(' L')} Z" fill="${x.warna}" fill-opacity=".72" stroke="${x.warna}" stroke-width="1.5" class="ar"/>`; }).join('');
   const garis = bar ? batang : tumpuk ? bidang : seriS.map((s, n) => { const d = s.vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ');
     return `<path d="${d}" class="ln${s.lain ? ' lain' : ''}" pathLength="1" style="--c:${s.warna};animation-delay:${n * 80}ms"/>${nE <= 31 ? s.vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.6" fill="${s.warna}"/>`).join('') : ''}`; }).join('');
   const lebar = bar || nE === 1 ? iw / nE : iw / Math.max(1, nE - 1);
-  const hit = keys.map((k, i) => { const isi = seriS.map(s => [s.label, s.vals[i]]).sort((a, b) => b[1] - a[1]);
+  const hit = keys.map((k, i) => { const isi = seriS.map(s => [s.label, s.vals[i]]).filter(x => x[1]).sort((a, b) => b[1] - a[1]); if (!isi.length) isi.push(['Tidak ada penawaran', 0]);
     return `<g class="pt" data-tip="${esc(tipHtml(E.harian ? tgl(k) : BLN[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4), isi.map(([l, v]) => [l, full(v)])))}"><rect x="${X(i) - lebar / 2}" y="${pt}" width="${lebar}" height="${ih}" fill="transparent"/><line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${pt + ih}" class="guide" style="--c:var(--muted)"/></g>`; }).join('');
   const tot = seriS.reduce((s, x) => s + x.value, 0);
   const leg = `<div class="leg leg-s">${seriS.map(s => `<span${s.key != null ? ` data-k="${esc(s.key)}" tabindex="0" role="button" title="Klik untuk menyaring salesman ini"` : ''}><i class="kt" style="background:${s.warna}"></i>${esc(s.label)}${s.area ? ' · ' + esc(s.area) : ''} <small>(${esc(fmt(s.value))})</small></span>`).join('')}</div>`;
