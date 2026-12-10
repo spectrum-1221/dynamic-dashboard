@@ -256,11 +256,15 @@ app.post('/auth/companies', async (req, res) => {
 app.post('/auth/company', async (req, res) => {
   try {
     const { token, id, endpoint } = req.body;
+    // id dicoba berurutan: id baris user_companies dulu, lalu company.id (Zahir menjawab 404 bila id-nya bukan id user_companies)
+    const ids = [...new Set([...(Array.isArray(req.body.ids) ? req.body.ids : []), id].filter(v => v != null && v !== '').map(String))].slice(0, 5);
+    if (!ids.length) return res.status(400).json({ error: 'Id perusahaan kosong' });
     if (!token) return res.status(401).json({ error: 'Belum login' });
     const server = assertTarget(normServer(req.body.server), token);
     if (!/^\/api\/v\d+\/[\w\/-]+$/.test(String(endpoint || '/api/v2/user_companies'))) return res.status(400).json({ error: 'Endpoint tidak valid' });
     const headers = { Authorization: 'Bearer ' + token, client: clientB64(req.body.client, token, server) };
-    const r = await zfetch(server + (endpoint || '/api/v2/user_companies') + '/' + encodeURIComponent(id), headers);
+    let r = null;
+    for (const x of ids) { r = await zfetch(server + (endpoint || '/api/v2/user_companies') + '/' + encodeURIComponent(x), headers); if (r.status !== 404) break; }
     try { const nt = r.json?.access_token; if (nt && nt !== token) { const prev = LOGIN_OF.get(idOf(token)); LOGIN_OF.set(idOf(nt), prev ? { ...prev, at: Date.now() } : { host: hostOf(server), server, at: Date.now() }); const m = MEMBER.get(idOf(token)); if (m) MEMBER.set(idOf(nt), m); } } catch {}
     const nt = r.json?.access_token, lama = AKSES.aktif() && sesiDari(req, token);
     if (r.status < 300 && lama && nt && nt !== token && sameSite(lama.host, hostOf(server))) res.setHeader('x-zahir-sesi', AKSES.buatSesi({ email: lama.email, host: lama.host, token: nt }));
