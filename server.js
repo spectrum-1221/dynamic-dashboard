@@ -435,7 +435,7 @@ const ringkasMaster = (jenis, x) => {
   if (jenis === 'produk') {
     const units = new Map(); if (x.unit?.id) units.set(x.unit.id, { id: x.unit.id, name: x.unit.name || x.unit.code, konversi: 1 });
     for (const c of x.unit_conversions || []) if (c?.unit?.id && !units.has(c.unit.id)) units.set(c.unit.id, { id: c.unit.id, name: c.unit.name || c.unit.code, konversi: Number(c.conversion_value ?? c.conversion) || 1 });
-    Object.assign(o, { units: [...units.values()], hpp: Number(x.unit_cogs ?? x.unit_cost) || 0, persediaan: x.default_account?.inventory?.id || '', jasa: !!x.is_service, stok: x.is_tracked_as_inventory !== false });
+    Object.assign(o, { units: [...units.values()], hpp: [x.unit_cogs, x.unit_cost].map(Number).find(v => Number.isFinite(v) && v > 0) || 0, persediaan: x.default_account?.inventory?.id || '', jasa: !!x.is_service, stok: x.is_tracked_as_inventory !== false });
   }
   return o;
 };

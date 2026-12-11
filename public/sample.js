@@ -78,6 +78,9 @@ function gambarBaris() {
 }
 // jumlah yang diketik: Sample Out boleh diisi 1 atau -1 (dua-duanya = keluar 1); Sample In harus positif
 const qtyEfektif = b => SM.jenis === 'out' ? Math.abs(num(b.qty)) : num(b.qty);
+// Zahir mewajibkan unit_cost untuk qty positif (Sample In): dikirim otomatis = HPP produk × konversi satuan yang dipilih.
+// Sample Out tidak mengirim harga; Zahir menghitung harga pokok barang keluar sendiri.
+const hargaOtomatis = b => { if (SM.jenis !== 'in' || !b.produk) return undefined; const u = b.produk.units.find(x => x.id === b.satuan); return Math.round(num(b.produk.hpp) * (u ? num(u.konversi) || 1 : 1) * 100) / 100; };
 const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') + p.name;
 
 $('#smBaris').addEventListener('input', e => {
@@ -164,7 +167,7 @@ $('#fSample').addEventListener('submit', async e => {
     const r = await api('/sample', { method: 'POST', body: JSON.stringify({
       kunci: SM.kunci, jenis: SM.jenis, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(),
       gudang: $('#smGudang').value, departemen: $('#smDept').value, proyek: $('#smProyek').value,
-      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan })) }) });   // tanpa harga: harga pokok diisi otomatis oleh Zahir
+      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan, harga: hargaOtomatis(b) })) }) });   // Sample In: HPP produk; Sample Out: tanpa harga
     smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
