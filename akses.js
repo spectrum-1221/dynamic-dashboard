@@ -6,20 +6,15 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MENU = ['analitik', 'penawaran', 'pelanggan', 'barang', 'diminta'];
+const MENU = ['analitik', 'penawaran', 'pelanggan', 'barang', 'diminta', 'sample'];
+// Hak akses SEDERHANA: hanya dua peran tetap.
+//  - Admin (email di ADMIN_EMAILS): semua menu & semua data, boleh input sample.
+//  - Salesman (email didaftarkan Admin + proyeknya): hanya menu di bawah, hanya data proyeknya sendiri, input sample untuk proyeknya.
+const MENU_SALESMAN = ['penawaran', 'pelanggan', 'barang', 'sample'];
 const CAKUPAN = ['semua', 'tim', 'sendiri'];
 // menu yang boleh meminta tiap laporan
-const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], sample: ['diminta'] };
-const BAWAAN = () => ({
-  versi: 0,
-  peran: [
-    { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true },
-    { id: 'supervisor', nama: 'Supervisor', menu: ['analitik', 'penawaran', 'pelanggan', 'barang'], cakupan: 'tim', ekspor: true, sample: false },
-    { id: 'salesman', nama: 'Salesman', menu: ['penawaran', 'pelanggan', 'barang'], cakupan: 'sendiri', ekspor: false, sample: false },
-  ],
-  tim: [],
-  pengguna: [],
-});
+const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], sample: ['sample'] };
+const BAWAAN = () => ({ versi: 0, pengguna: [] });
 
 const normEmail = v => String(v || '').trim().toLowerCase();
 const daftarAdmin = (v = process.env.ADMIN_EMAILS) => String(v || '').split(/[,;\s]+/).map(normEmail).filter(Boolean);
@@ -27,46 +22,33 @@ const aktif = () => daftarAdmin().length > 0;
 const galat = (pesan, status = 400) => Object.assign(new Error(pesan), { status });
 const teks = (v, maks = 120) => String(v ?? '').trim().slice(0, maks);
 
-// bersihkan & validasi konfigurasi kiriman Admin
-function rapikan(c) {
-  if (!c || typeof c !== 'object' || !Array.isArray(c.peran) || !Array.isArray(c.tim) || !Array.isArray(c.pengguna)) throw galat('Format konfigurasi akses tidak valid');
-  if (c.peran.length > 30 || c.tim.length > 100 || c.pengguna.length > 1000) throw galat('Terlalu banyak peran/tim/pengguna');
-  const unik = (arr, f, apa) => { const s = new Set(); for (const x of arr) { const k = f(x); if (s.has(k)) throw galat(`${apa} ganda: ${k}`); s.add(k); } return arr; };
-  const peran = unik(c.peran.map(p => {
-    const o = { id: teks(p.id, 40), nama: teks(p.nama, 60), menu: MENU.filter(m => (p.menu || []).includes(m)), cakupan: CAKUPAN.includes(p.cakupan) ? p.cakupan : 'sendiri', ekspor: p.ekspor === true, sample: p.sample === true };
-    if (!/^[\w-]+$/.test(o.id) || !o.nama || o.id === 'admin') throw galat('Nama peran wajib diisi');
-    return o;
-  }), p => p.id, 'Peran');
-  const tim = unik(c.tim.map(t => {
-    const o = { id: teks(t.id, 40), nama: teks(t.nama, 60), anggota: [...new Set((t.anggota || []).map(a => teks(a, 200)).filter(Boolean))].slice(0, 500) };
-    if (!/^[\w-]+$/.test(o.id) || !o.nama) throw galat('Nama tim wajib diisi');
-    return o;
-  }), t => t.id, 'Tim');
-  const pengguna = unik(c.pengguna.map(u => {
-    const o = { email: normEmail(u.email).slice(0, 120), peran: teks(u.peran, 40), tim: teks(u.tim, 40), salesman: teks(u.salesman, 200) };
-    if (!/^[^\s@]+@[^\s@]+$/.test(o.email)) throw galat('Email pengguna tidak valid: ' + o.email);
-    if (!peran.some(p => p.id === o.peran)) throw galat('Peran belum dipilih untuk ' + o.email);
-    if (o.tim && !tim.some(t => t.id === o.tim)) throw galat('Tim tidak dikenal untuk ' + o.email);
-    return o;
-  }), u => u.email, 'Pengguna');
-  return { versi: Number(c.versi) || 0, peran, tim, pengguna };
+// bersihkan & validasi konfigurasi: { versi, pengguna: [{ email, proyek, proyekNama }] } — satu baris per salesman.
+// ketat=false saat MEMBACA data tersimpan: baris lama/tidak lengkap (mis. dari versi peran & tim) dilewati, tidak menggagalkan semua.
+function rapikan(c, ketat = true) {
+  if (!c || typeof c !== 'object' || !Array.isArray(c.pengguna)) throw galat('Format konfigurasi akses tidak valid');
+  if (c.pengguna.length > 1000) throw galat('Terlalu banyak pengguna (maks. 1000)');
+  const lihat = new Set(), pengguna = [];
+  for (const u of c.pengguna) {
+    const o = { email: normEmail(u && u.email).slice(0, 120), proyek: teks(u && (u.proyek || u.salesman), 200), proyekNama: teks(u && u.proyekNama, 200) };
+    let salah = '';
+    if (!/^[^\s@]+@[^\s@]+$/.test(o.email)) salah = 'Email tidak valid: ' + (o.email || '(kosong)');
+    else if (!o.proyek) salah = 'Proyek (salesman) belum dipilih untuk ' + o.email;
+    else if (lihat.has(o.email)) salah = 'Email ganda: ' + o.email;
+    if (salah) { if (ketat) throw galat(salah); continue; }
+    lihat.add(o.email); pengguna.push(o);
+  }
+  return { versi: Number(c.versi) || 0, pengguna };
 }
 
 // izin efektif seorang pengguna. null = tidak punya akses.
-// salesman: null = semua data; array = hanya baris dengan salesman_id tersebut (array kosong = tidak ada data)
+// salesman: null = semua data; array = hanya baris yang salesman_id-nya (id ATAU nama proyek) ada di array
 function izinUntuk(konfig, email, admins = daftarAdmin()) {
   const e = normEmail(email); if (!e) return null;
   if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true, salesman: null };
-  const u = (konfig.pengguna || []).find(x => x.email === e); if (!u) return null;
-  const p = (konfig.peran || []).find(x => x.id === u.peran); if (!p) return null;
-  let salesman = null;
-  if (p.cakupan === 'sendiri') salesman = u.salesman ? [u.salesman] : [];
-  if (p.cakupan === 'tim') { const t = (konfig.tim || []).find(x => x.id === u.tim); salesman = t ? [...t.anggota] : []; }
-  // laporan pindah gudang tidak memuat salesman, jadi tidak bisa dibatasi per orang → tidak diberikan
-  const menu = salesman ? p.menu.filter(m => m !== 'diminta') : [...p.menu];
-  // input Sample In/Out ada di menu Barang Diminta, jadi hanya untuk peran yang boleh membuka menu itu
-  return { admin: false, email: e, peran: p.nama, menu, cakupan: p.cakupan, ekspor: p.ekspor, sample: !!p.sample && menu.includes('diminta'), salesman };
+  const u = (konfig.pengguna || []).find(x => x.email === e); if (!u || !u.proyek) return null;
+  return { admin: false, email: e, peran: 'Salesman', menu: [...MENU_SALESMAN], cakupan: 'sendiri', ekspor: true, sample: true, salesman: [u.proyek, u.proyekNama].filter(Boolean), proyek: u.proyek, proyekNama: u.proyekNama || '' };
 }
+
 const bolehLaporan = (izin, jenis) => !!izin && (MENU_LAPORAN[jenis] || []).some(m => izin.menu.includes(m));
 function saringBaris(rows, izin) {
   if (!izin || !rows) return izin ? rows : [];
@@ -122,7 +104,7 @@ function buatPenyimpanan(dirData) {
       try { isi = fs.readFileSync(berkas, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw galat('File akses tidak bisa dibaca: ' + e.message, 503); }
     }
     // data rusak tidak boleh diam-diam diganti bawaan
-    try { cache = isi ? rapikan(JSON.parse(isi)) : BAWAAN(); } catch (e) { throw galat('Data akses rusak: ' + e.message, 503); }
+    try { cache = isi ? rapikan(JSON.parse(isi), false) : BAWAAN(); } catch (e) { throw galat('Data akses rusak: ' + e.message, 503); }
     kapan = Date.now(); return cache;
   }
   async function tulis(baru) {

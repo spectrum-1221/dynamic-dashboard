@@ -45,7 +45,10 @@ async function bukaSample(jenis) {
     $('#smSub').textContent = 'Dokumen dibuat di Zahir atas nama akun yang sedang login.';
     $('#smGudang').innerHTML = opsi(m.gudang, pilihAda(m.gudang, smSimpanan.get('gudang'), b.warehouse?.id), '— pilih gudang —');
     $('#smDept').innerHTML = opsi(m.dept, pilihAda(m.dept, smSimpanan.get('dept'), b.department?.id), '— tanpa departemen —');
-    $('#smProyek').innerHTML = opsi(m.proyek, pilihAda(m.proyek, smSimpanan.get('proyek'), b.project?.id), '— tanpa proyek —');
+    // salesman: daftar proyek hanya proyeknya sendiri (disaring server) dan wajib dipilih
+    $('#smProyek').innerHTML = IZIN.terbatas ? opsi(m.proyek, pilihAda(m.proyek, smSimpanan.get('proyek')) || m.proyek[0]?.id || '', null)
+      : opsi(m.proyek, pilihAda(m.proyek, smSimpanan.get('proyek'), b.project?.id), '— tanpa proyek —');
+    if (IZIN.terbatas && !m.proyek.length) $('#smErr').textContent = 'Proyek Anda tidak ditemukan di Zahir. Hubungi Admin dashboard.';
     if (b.number && !$('#smNomor').value) $('#smNomor').placeholder = 'Otomatis (mis. ' + b.number + ')';
     deskBawaan(); tambahBaris(); $('#smSimpan').disabled = false;
   } catch (e) { $('#smSub').textContent = ''; $('#smErr').textContent = 'Data master tidak bisa diambil: ' + e.message; }

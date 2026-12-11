@@ -561,3 +561,8 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .sm-chip.out.on{background:var(--red);border-color:var(--red)}
 .sm-st{white-space:nowrap}
 .qty-in{color:var(--green)}.qty-out{color:var(--red)}
+.ak-peran{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ak-p{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.ak-p b{font-size:15px}.ak-p span{font-size:13.5px;color:var(--ink-2)}.ak-p small{font-size:12px;color:var(--muted)}
+#aksesIsi select{height:38px;padding:0 10px;border:1px solid var(--line);border-radius:9px;font:14px var(--font);color:var(--ink);background:var(--card);width:100%;min-width:220px}
+@media (max-width:700px){.ak-peran{grid-template-columns:1fr}}

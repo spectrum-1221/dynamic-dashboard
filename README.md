@@ -61,7 +61,11 @@ Variabel lingkungan:
 
 ## Tim & Akses
 
-Mengatur peran (menu yang boleh dibuka; cakupan data: semua / tim / sendiri; boleh ekspor dan cetak), tim (daftar salesman), dan pengguna (email akun Zahir). Fitur ini **tidak aktif** sampai `ADMIN_EMAILS` diisi. Setelah aktif, semua pengguna harus login ulang, dan email yang belum didaftarkan Admin tidak bisa membuka data.
+Hak akses sederhana, dua peran tetap:
+- **Admin** (email di `ADMIN_EMAILS`): semua menu dan semua data, termasuk Analitik, Barang Diminta, dan Tim & Akses.
+- **Salesman**: didaftarkan Admin di menu Tim & Akses (email akun Zahir + proyek Zahir-nya). Hanya menu Penawaran Harga, Top Pelanggan, Top Barang, dan Sample; hanya data proyeknya sendiri; boleh input Sample In/Out untuk proyeknya; boleh ekspor dan cetak.
+
+Fitur ini **tidak aktif** sampai `ADMIN_EMAILS` diisi. Setelah aktif, semua pengguna harus login ulang, dan email yang belum didaftarkan Admin tidak bisa membuka data.
 
 | Variabel | Keterangan |
 |---|---|
@@ -77,7 +81,7 @@ Batasan:
 - Pengaturan berlaku untuk seluruh instalasi, bukan per perusahaan.
 - Pembatasan menu di server berlaku per laporan; Top Pelanggan dan Top Barang memakai laporan yang sama.
 - Larangan ekspor diterapkan di tampilan; data yang sudah tampil tetap bisa disalin.
-- Cakupan tim/sendiri memakai proyek (salesman) pada dokumen, dan tidak mendapat menu Barang Diminta.
+- Data salesman dibatasi menurut proyek pada dokumen (id atau nama proyek); dokumen tanpa proyek tidak terlihat oleh salesman.
 - Jangan menyimpan perubahan dari dua Admin bersamaan; pengecekan versinya tidak atomik.
 - Server on-premise dengan domain sendiri perlu didaftarkan di `ZAHIR_ALLOWED_HOSTS` agar menerima client yang dikonfigurasi. Di Vercel, alamat lokal/privat ditolak.
 

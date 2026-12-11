@@ -316,7 +316,7 @@ app.get('/sesi', async (req, res) => { const a = await requireAuth(req, res); if
 const balasGalat = (res, e) => res.status(e.status || 500).json({ error: e.message });
 app.get('/akses/saya', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
-  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, sample: !!i.sample }); }
+  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, sample: !!i.sample, terbatas: !!i.salesman, proyekNama: i.proyekNama || '' }); }
   catch (e) { balasGalat(res, e); }
 });
 async function wajibAdmin(req, res) {
@@ -446,7 +446,7 @@ const ringkasMaster = (jenis, x) => {
   return o;
 };
 app.get('/master/:jenis', async (req, res) => {
-  const ok = await wajibSample(req, res); if (!ok) return; const { a } = ok;
+  const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
   const jenis = req.params.jenis;
   try {
     if (jenis === 'bawaan') { const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers); return res.status(r.status < 300 ? 200 : r.status).json(r.status < 300 ? (r.json?.data || r.json) : { error: pesanZ(r.json) || 'HTTP ' + r.status }); }
@@ -466,6 +466,8 @@ app.get('/master/:jenis', async (req, res) => {
     // bila Zahir mengabaikan parameter search, saring di sini
     if (q) { const k = q.toLowerCase(); const cocok = list.filter(x => (x.code + ' ' + x.name).toLowerCase().includes(k)); if (cocok.length || jenis !== 'produk') list = cocok; }
     if (jenis === 'produk') list = list.filter(x => !x.jasa);
+    // salesman hanya boleh memilih proyeknya sendiri
+    if (jenis === 'proyek' && izin.salesman) { const boleh = new Set(izin.salesman.map(String)); list = list.filter(x => boleh.has(String(x.id)) || boleh.has(String(x.name))); }
     kirimJson(req, res, { results: list });
   } catch (e) { balasGalat(res, e); }
 });
@@ -497,6 +499,8 @@ app.post('/sample', async (req, res) => {
   const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
   try {
     const b = req.body || {}, payload = payloadSample(b);
+    // salesman: dokumen sample wajib memakai proyeknya sendiri (supaya tidak mencatat atas nama salesman lain)
+    if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     const kunci = idOf(a.owner, String(b.kunci || '').slice(0, 64));
     if (b.kunci && SIMPAN_SAMPLE.has(kunci)) return res.json({ ...SIMPAN_SAMPLE.get(kunci), ulang: true });
     // endpoint simpan: /api/v2/inventory_adjustments; bila server Zahir tidak mengenalnya, coba endpoint "defaults"

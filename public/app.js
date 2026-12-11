@@ -636,8 +636,7 @@ const PAGES = {
   diminta: { judul: 'Top 15 Barang Diminta (Pindah Gudang)', cq: 'lap:pindah', gudang: true, render: pgTransfer },
   sample: { judul: 'Sample In / Sample Out', cq: 'lap:sample', tanpaFilter: true, render: pgSample },
 };
-// menu Sample mengikuti izin menu Barang Diminta
-const bolehMenu = n => !!IZIN && IZIN.menu.includes(n === 'sample' ? 'diminta' : n);
+const bolehMenu = n => !!IZIN && IZIN.menu.includes(n);
 let HAL = null, DATA = null, VIEW = {};
 function halaman(id) { $$('.page').forEach(p => p.classList.toggle('hide', p.id !== id)); }
 async function rute() {
