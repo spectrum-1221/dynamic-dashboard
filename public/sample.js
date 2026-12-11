@@ -59,22 +59,20 @@ $('#smDesk').addEventListener('input', () => { SM.deskOtomatis = false; });
 function tambahBaris() {
   const m = SM.master; if (!m) return;
   const akunBawaan = pilihAda(m.akun, smSimpanan.get('akun.' + SM.jenis), m.bawaan?.line_items?.[0]?.account?.id, m.bawaan?.account?.id);
-  SM.baris.push({ produk: null, akun: akunBawaan, qty: '', satuan: '', harga: '' });
+  SM.baris.push({ produk: null, akun: akunBawaan, qty: '', satuan: '' });
   gambarBaris();
   const inp = $$('#smBaris input[data-f=produk]'); if (inp.length) inp[inp.length - 1].focus();
 }
 function gambarBaris() {
   const m = SM.master, keluar = SM.jenis === 'out';
   $('#smBaris').innerHTML = SM.baris.map((b, i) => {
-    const total = b.harga !== '' && b.qty !== '' ? (keluar ? -1 : 1) * qtyEfektif(b) * num(b.harga) : null;
     return `<tr data-i="${i}">
       <td class="muted">${i + 1}</td>
       <td class="sm-produk"><div class="sm-cb"><input data-f="produk" placeholder="Pilih kode barang…" value="${esc(b.produk ? labelProduk(b.produk) : b.cari || '')}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="smPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></td>
       <td><select data-f="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>
       <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
-      <td class="num"><input data-f="harga" type="number" min="0" step="any" inputmode="decimal" value="${esc(b.harga)}" placeholder="${keluar ? 'otomatis' : (b.produk && b.produk.hpp ? Math.round(b.produk.hpp) : 'otomatis')}"></td>
-      <td class="num">${total == null ? '<span class="muted">—</span>' : esc(rp(total))}</td>
+      <!-- harga pokok tidak diisi di sini: Zahir mengisinya otomatis -->
       <td><button class="icon-btn sm-hapus" type="button" data-hapus="${i}" aria-label="Hapus baris" title="Hapus baris"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></td></tr>`;
   }).join('');
 }
@@ -85,8 +83,7 @@ const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') +
 $('#smBaris').addEventListener('input', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
   if (f === 'produk') { b.produk = null; b.cari = e.target.value; bukaPanel(e.target); return; }
-  if (f === 'qty' || f === 'harga') { b[f] = e.target.value; const td = tr.children[6]; const keluar = SM.jenis === 'out';
-    td.innerHTML = b.harga !== '' && b.qty !== '' ? esc(rp((keluar ? -1 : 1) * qtyEfektif(b) * num(b.harga))) : '<span class="muted">—</span>'; }
+  if (f === 'qty') b.qty = e.target.value;
 });
 $('#smBaris').addEventListener('change', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
@@ -141,7 +138,6 @@ $('.sm-isi').addEventListener('scroll', () => { if (PANEL.inp) bukaPanel(PANEL.i
 function pasangProduk(b, p) {
   b.produk = p; b.cari = ''; b.satuan = p.units[0]?.id || '';
   if (!b.akun && p.persediaan && SM.master.akun.some(a => a.id === p.persediaan)) b.akun = p.persediaan;
-  if (SM.jenis === 'in' && b.harga === '' && p.hpp) b.harga = String(Math.round(p.hpp * 100) / 100);
   gambarBaris();
   const tr = $(`#smBaris tr[data-i="${SM.baris.indexOf(b)}"]`); if (tr) tr.querySelector('[data-f=qty]').focus();
 }
@@ -168,7 +164,7 @@ $('#fSample').addEventListener('submit', async e => {
     const r = await api('/sample', { method: 'POST', body: JSON.stringify({
       kunci: SM.kunci, jenis: SM.jenis, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(),
       gudang: $('#smGudang').value, departemen: $('#smDept').value, proyek: $('#smProyek').value,
-      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan, harga: b.harga === '' ? '' : num(b.harga) })) }) });
+      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan })) }) });   // tanpa harga: harga pokok diisi otomatis oleh Zahir
     smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
