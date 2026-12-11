@@ -633,9 +633,9 @@ const PAGES = {
   pelanggan: { judul: 'Top 15 Pelanggan per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgPelanggan },
   barang: { judul: 'Top 15 Barang per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgBarang },
   diminta: { judul: 'Top 15 Barang Diminta (Pindah Gudang)', cq: 'lap:pindah', gudang: true, render: pgTransfer },
-  sample: { judul: 'Riwayat Sample In / Sample Out', cq: 'lap:sample', sales: true, gudang: true, render: pgSample },
+  sample: { judul: 'Sample In / Sample Out', cq: 'lap:sample', sales: true, gudang: true, render: pgSample },
 };
-// menu Riwayat Sample mengikuti izin menu Barang Diminta
+// menu Sample mengikuti izin menu Barang Diminta
 const bolehMenu = n => !!IZIN && IZIN.menu.includes(n === 'sample' ? 'diminta' : n);
 let HAL = null, DATA = null, VIEW = {};
 function halaman(id) { $$('.page').forEach(p => p.classList.toggle('hide', p.id !== id)); }
@@ -921,24 +921,13 @@ function pgTransfer(all) {
     laporan({ judul: mode === 'top' ? 'Top 15 barang sering diminta' : 'Semua barang diminta', sub: 'Klik baris untuk melihat dokumen pindah gudangnya.', mode: opsi, klik: r => lihat(r.key), rows: list.map((g, i) => ({ ...g, rank: i + 1 })), cols: [{ k: 'rank', label: '#', num: true }, ...cols] });
   }
 }
-// Riwayat Sample In / Sample Out (dokumen Inventory Adjustment yang dibuat dari dashboard)
+// Sample In / Sample Out (dokumen Inventory Adjustment yang dibuat dari dashboard)
 const JENIS_S = { in: 'Sample In', out: 'Sample Out' };
 const badgeS = j => `<span class="st st-${j === 'in' ? 'approved' : 'rejected'}">${JENIS_S[j] || j}</span>`;
+// menu Sample: tombol input Sample In / Sample Out + daftar transaksinya (tanpa kartu & grafik)
 function pgSample(all) {
   const rows = saring(all, { gudang: r => r.warehouse_id || TANPA });
-  const masuk = rows.filter(r => r.jenis === 'in'), keluar = rows.filter(r => r.jenis === 'out');
-  const dok = rr => new Set(rr.map(r => r.transaction_id)).size, qty = rr => rr.reduce((s, r) => s + Math.abs(num(r.qty)), 0);
-  $('#kpis').innerHTML = kpi('Dokumen sample', n0(dok(rows)), `${n0(dok(masuk))} Sample In · ${n0(dok(keluar))} Sample Out`, '', { hero: true, ikon: 'dok', spark: seri(rows, unik(r => r.transaction_id)) })
-    + kpi('Qty Sample In', qf(qty(masuk)), 'stok bertambah', '', { ikon: 'tumpuk', warna: '#2E9E5B', spark: seri(masuk, r => Math.abs(num(r.qty))) })
-    + kpi('Qty Sample Out', qf(qty(keluar)), 'stok berkurang', '', { ikon: 'tumpuk', warna: '#E8503A', spark: seri(keluar, r => Math.abs(num(r.qty))) })
-    + kpi('Jenis barang', n0(new Set(rows.map(r => r.product_id)).size), new Set(rows.map(salesKey)).size + ' salesman', '', { ikon: 'kotak', warna: '#E39B2C' });
-  const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, i: 0, o: 0 }), (g, r) => { const q = Math.abs(num(r.qty)); g.value += q; if (r.jenis === 'in') g.i += q; else g.o += q; });
-  const perBrg = group(rows, r => r.product_id || TANPA, r => ({ key: r.product_id || TANPA, label: r.nama_produk || r.kode_produk || '(tanpa nama)', kode: r.kode_produk, value: 0, i: 0, o: 0 }), (g, r) => { const q = Math.abs(num(r.qty)); g.value += q; if (r.jenis === 'in') g.i += q; else g.o += q; });
-  $('#charts').innerHTML = card('cA', 'Qty sample per salesman', 'Masuk + keluar · klik untuk menyaring') + card('cB', 'Barang paling sering di-sample', 'Qty masuk + keluar');
-  const subIO = g => `In ${qf(g.i)} · Out ${qf(g.o)}`;
-  const ca = $('#cA .card-b'); ca.innerHTML = bars(teratas(perSales, g => g.value).map(g => ({ ...g, sub: subIO(g) })), { fmt: qf, full: v => qf(v) + ' qty', avatar: 'inisial', kosong: 'Belum ada Sample In / Sample Out pada periode ini.' });
-  ikatBars(ca, k => { $('#fSales').value = k; gambarUlang(); });
-  const cb = $('#cB .card-b'); cb.innerHTML = bars(teratas(perBrg, g => g.value).map(g => ({ ...g, sub: [g.kode, subIO(g)].filter(Boolean).join(' · ') })), { fmt: qf, full: v => qf(v) + ' qty', warna: 'var(--green)', avatar: 'kotak', klik: false, kosong: 'Belum ada Sample In / Sample Out pada periode ini.' });
+  $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
   const mode = VIEW.sample || 'baris';
   const opsi = { opts: [['baris', 'Per barang'], ['dok', 'Per dokumen']], val: mode, fn: v => { VIEW.sample = v; pgSample(all); } };
   const A = labelArea(), urut = rr => [...rr].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)) || String(b.nomor).localeCompare(String(a.nomor), 'id', { numeric: true }) || a.baris - b.baris);
@@ -946,10 +935,10 @@ function pgSample(all) {
   const sub = 'Dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…" (dibuat dari dashboard). Qty: + masuk, − keluar.';
   if (mode === 'dok') {
     const g = group(rows, r => r.transaction_id, r => ({ ...r, jml: 0, qty: 0, nilai: 0 }), (g, r) => { g.jml++; g.qty += num(r.qty); g.nilai += num(r.nilai); });
-    laporan({ judul: 'Riwayat sample per dokumen', sub, mode: opsi, rows: urut(g), klik: r => rincianSample(rows.filter(x => x.transaction_id === r.transaction_id)),
+    laporan({ judul: 'Transaksi sample per dokumen', sub, mode: opsi, rows: urut(g), klik: r => rincianSample(rows.filter(x => x.transaction_id === r.transaction_id)),
       cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'jenis', label: 'Jenis', html: r => badgeS(r.jenis) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 'a', label: A, v: areaNama }, { k: 's', label: 'Salesman', v: salesNama },
         { k: 'jml', label: 'Barang', num: true, fmt: n0, total: true }, qtyT, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'keterangan', label: 'Deskripsi' }, { k: 'dibuat', label: 'Dibuat oleh' }] });
-  } else laporan({ judul: 'Riwayat sample per barang', sub, mode: opsi, rows: urut(rows), klik: r => rincianSample(rows.filter(x => x.transaction_id === r.transaction_id)),
+  } else laporan({ judul: 'Transaksi sample per barang', sub, mode: opsi, rows: urut(rows), klik: r => rincianSample(rows.filter(x => x.transaction_id === r.transaction_id)),
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'jenis', label: 'Jenis', html: r => badgeS(r.jenis) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 'a', label: A, v: areaNama }, { k: 's', label: 'Salesman', v: salesNama },
       { k: 'kode_produk', label: 'Kode', cls: 'nw' }, { k: 'nama_produk', label: 'Barang' }, qtyT, { k: 'satuan', label: 'Satuan' }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'dibuat', label: 'Dibuat oleh' }] });
 }

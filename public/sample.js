@@ -6,7 +6,11 @@
 let SM = { jenis: 'in', master: null, masterKey: '', baris: [], kunci: '', deskOtomatis: true, kirim: false };
 
 // tombol hanya tampil di menu Barang Diminta dan bila peran boleh input sample
-function aturAksiSample() { $('#aksiSample').classList.toggle('hide', !(HAL && (HAL.cq === 'lap:pindah' || HAL.cq === 'lap:sample') && IZIN && IZIN.sample)); }
+function aturAksiSample() {
+  const diSample = !!HAL && HAL.cq === 'lap:sample';
+  $('#aksiSample').classList.toggle('hide', !(diSample && IZIN && IZIN.sample));
+  $('#kpis').classList.toggle('hide', diSample); $('#charts').classList.toggle('hide', diSample);
+}
 $$('[data-sample]').forEach(b => b.onclick = () => bukaSample(b.dataset.sample));
 
 const smSimpanan = { get: k => L.get('sm.' + k + '.' + coKey()) || '', set: (k, v) => L.set('sm.' + k + '.' + coKey(), v || '') };
