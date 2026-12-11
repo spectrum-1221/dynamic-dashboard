@@ -137,9 +137,16 @@
 
     <section class="page" id="pgDash">
       <div class="aksi-sample hide" id="aksiSample">
-        <span class="muted small">Input sample ke Zahir (Inventory Adjustment):</span>
-        <button class="btn primary small" type="button" data-sample="in">+ Sample In</button>
-        <button class="btn small" type="button" data-sample="out">− Sample Out</button>
+        <button type="button" class="aksi-kartu masuk" data-sample="in">
+          <span class="ak-ikon"><svg viewBox="0 0 24 24"><path d="M12 3.5v11m0 0-4-4m4 4 4-4"/><path d="M4.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg></span>
+          <span class="ak-teks"><b>Sample In</b><small>Catat barang sample yang masuk · stok bertambah</small></span>
+          <span class="ak-plus" aria-hidden="true">+</span>
+        </button>
+        <button type="button" class="aksi-kartu keluar" data-sample="out">
+          <span class="ak-ikon"><svg viewBox="0 0 24 24"><path d="M12 14.5v-11m0 0-4 4m4-4 4 4"/><path d="M4.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg></span>
+          <span class="ak-teks"><b>Sample Out</b><small>Catat barang sample yang keluar · stok berkurang</small></span>
+          <span class="ak-plus" aria-hidden="true">+</span>
+        </button>
       </div>
       <div class="kpis" id="kpis"></div>
       <div class="grid2" id="charts"></div>

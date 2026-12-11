@@ -538,3 +538,26 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .sm-qty.keluar i{color:var(--red)}
 .sm-desk{display:flex;align-items:center;gap:8px}
 .sm-desk b{flex:none;font-size:14px;color:var(--ink)}
+/* menu Sample: kartu aksi & daftar transaksi */
+.aksi-sample{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:4px 0 20px;justify-content:stretch}
+.aksi-kartu{--c:var(--green);--cb:var(--green-50);display:flex;align-items:center;gap:16px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);font:inherit;text-align:left;cursor:pointer;box-shadow:var(--shadow);transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease}
+.aksi-kartu.keluar{--c:var(--red);--cb:var(--red-50)}
+.aksi-kartu:hover,.aksi-kartu:focus-visible{border-color:var(--c);transform:translateY(-1px);outline:none}
+.aksi-kartu .ak-ikon{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:var(--cb);color:var(--c)}
+.aksi-kartu .ak-ikon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.aksi-kartu .ak-teks{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.aksi-kartu .ak-teks b{font-size:17px;font-weight:800}
+.aksi-kartu .ak-teks small{font-size:13px;color:var(--ink-2)}
+.aksi-kartu .ak-plus{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--c);color:#fff;font-size:22px;font-weight:600;line-height:1}
+@media (max-width:700px){.aksi-sample{grid-template-columns:1fr}}
+#dSub .sm-chips{display:inline-flex;flex-wrap:wrap;gap:6px;margin:6px 12px 2px 0;vertical-align:middle}
+#dSub .sm-periode{display:inline-block;margin-top:6px;vertical-align:middle}
+.sm-chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink-2);font:600 13px var(--font);cursor:pointer}
+.sm-chip span{min-width:20px;padding:0 6px;border-radius:999px;background:var(--track);font-size:11.5px;line-height:18px;text-align:center}
+.sm-chip:hover{border-color:#C9D3DE}
+.sm-chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.sm-chip.on span{background:rgba(255,255,255,.22);color:#fff}
+.sm-chip.in.on{background:var(--green);border-color:var(--green)}
+.sm-chip.out.on{background:var(--red);border-color:var(--red)}
+.sm-st{white-space:nowrap}
+.qty-in{color:var(--green)}.qty-out{color:var(--red)}
