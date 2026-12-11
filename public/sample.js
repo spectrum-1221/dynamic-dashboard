@@ -31,8 +31,8 @@ async function bukaSample(jenis) {
   SM = { ...SM, jenis, baris: [], kunci: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), deskOtomatis: true, kirim: false };
   const masuk = jenis === 'in';
   $('#smJudul').textContent = masuk ? 'Sample In' : 'Sample Out';
-  $('#smCatatan').innerHTML = masuk ? 'Sample In dicatat dengan jumlah <b>positif</b> (stok bertambah). Isi jumlah sebagai angka positif.'
-    : 'Sample Out dicatat dengan jumlah <b>negatif</b> (stok berkurang). Isi jumlah sebagai angka positif; tandanya diatur otomatis.';
+  $('#smCatatan').innerHTML = masuk ? 'Sample In dicatat ke Zahir dengan jumlah <b>positif</b> (stok bertambah).'
+    : 'Sample Out dicatat ke Zahir dengan jumlah <b>negatif</b> (stok berkurang). Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.';
   $('#smErr').textContent = ''; $('#smBaris').innerHTML = ''; $('#smSimpan').disabled = true;
   $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = '';
   $('#dlgSample').showModal();
@@ -66,25 +66,27 @@ function tambahBaris() {
 function gambarBaris() {
   const m = SM.master, keluar = SM.jenis === 'out';
   $('#smBaris').innerHTML = SM.baris.map((b, i) => {
-    const total = b.harga !== '' && b.qty !== '' ? (keluar ? -1 : 1) * num(b.qty) * num(b.harga) : null;
+    const total = b.harga !== '' && b.qty !== '' ? (keluar ? -1 : 1) * qtyEfektif(b) * num(b.harga) : null;
     return `<tr data-i="${i}">
       <td class="muted">${i + 1}</td>
       <td class="sm-produk"><div class="sm-cb"><input data-f="produk" placeholder="Pilih kode barang…" value="${esc(b.produk ? labelProduk(b.produk) : b.cari || '')}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="smPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></td>
       <td><select data-f="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>
-      <td class="num"><input data-f="qty" type="number" min="0" step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0"></td>
+      <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
       <td class="num"><input data-f="harga" type="number" min="0" step="any" inputmode="decimal" value="${esc(b.harga)}" placeholder="${keluar ? 'otomatis' : (b.produk && b.produk.hpp ? Math.round(b.produk.hpp) : 'otomatis')}"></td>
       <td class="num">${total == null ? '<span class="muted">—</span>' : esc(rp(total))}</td>
       <td><button class="icon-btn sm-hapus" type="button" data-hapus="${i}" aria-label="Hapus baris" title="Hapus baris"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></td></tr>`;
   }).join('');
 }
+// jumlah yang diketik: Sample Out boleh diisi 1 atau -1 (dua-duanya = keluar 1); Sample In harus positif
+const qtyEfektif = b => SM.jenis === 'out' ? Math.abs(num(b.qty)) : num(b.qty);
 const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') + p.name;
 
 $('#smBaris').addEventListener('input', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
   if (f === 'produk') { b.produk = null; b.cari = e.target.value; bukaPanel(e.target); return; }
   if (f === 'qty' || f === 'harga') { b[f] = e.target.value; const td = tr.children[6]; const keluar = SM.jenis === 'out';
-    td.innerHTML = b.harga !== '' && b.qty !== '' ? esc(rp((keluar ? -1 : 1) * num(b.qty) * num(b.harga))) : '<span class="muted">—</span>'; }
+    td.innerHTML = b.harga !== '' && b.qty !== '' ? esc(rp((keluar ? -1 : 1) * qtyEfektif(b) * num(b.harga))) : '<span class="muted">—</span>'; }
 });
 $('#smBaris').addEventListener('change', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
@@ -156,17 +158,17 @@ $('#fSample').addEventListener('submit', async e => {
   isi.forEach((b, i) => {
     if (!b.produk) salah.push(`Baris ${i + 1}: pilih produk dari daftar.`);
     if (!b.akun) salah.push(`Baris ${i + 1}: pilih akun.`);
-    if (!(num(b.qty) > 0)) salah.push(`Baris ${i + 1}: jumlah harus lebih dari 0.`);
+    if (!(qtyEfektif(b) > 0)) salah.push(`Baris ${i + 1}: ` + (SM.jenis === 'in' && num(b.qty) < 0 ? 'Sample In tidak boleh negatif; untuk mengurangi stok pakai Sample Out.' : 'jumlah tidak boleh 0.'));
   });
   if (salah.length) { $('#smErr').textContent = salah.join('\n'); return; }
-  const keluar = SM.jenis === 'out', totalQty = isi.reduce((s, b) => s + num(b.qty), 0), g = $('#smGudang').selectedOptions[0].textContent;
-  if (!await ask(`Simpan ${keluar ? 'Sample Out' : 'Sample In'} ke Zahir?\n\n${isi.length} barang, total ${qf(totalQty)} unit, gudang ${g}.\nStok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}. Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.`)) return;
+  const keluar = SM.jenis === 'out', totalQty = isi.reduce((s, b) => s + qtyEfektif(b), 0), g = $('#smGudang').selectedOptions[0].textContent;
+  if (!await ask(`Simpan ${keluar ? 'Sample Out' : 'Sample In'} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, gudang ${g}.\nStok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}. Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.`)) return;
   SM.kirim = true; $('#smSimpan').disabled = true; $('#smSimpan').textContent = 'Menyimpan…';
   try {
     const r = await api('/sample', { method: 'POST', body: JSON.stringify({
       kunci: SM.kunci, jenis: SM.jenis, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(),
       gudang: $('#smGudang').value, departemen: $('#smDept').value, proyek: $('#smProyek').value,
-      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: num(b.qty), satuan: b.satuan, harga: b.harga === '' ? '' : num(b.harga) })) }) });
+      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan, harga: b.harga === '' ? '' : num(b.harga) })) }) });
     smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
