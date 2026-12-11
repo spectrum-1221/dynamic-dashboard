@@ -9,7 +9,11 @@ const LAPORAN = {
   penawaran: { ep: '/api/v2/sales_quotations', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true },
   penjualan: { ep: '/api/v2/reports/sales_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   pindah: { ep: '/api/v2/reports/inventory_transfer_detail', query: {}, period: ['daily', null] },
+  // riwayat Sample In / Sample Out yang dibuat dari dashboard: dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…"
+  sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },
 };
+// deskripsi dokumen buatan form Sample selalu diawali "Sample In" atau "Sample Out" (lihat server.js /sample)
+const DESK_SAMPLE = /^\s*sample\s*(in|out)\b/i;
 
 const normKunci = k => String(k).toLowerCase().replace(/__/g, '.');
 // kunci skalar diratakan; array objek rincian dikembalikan terpisah sebagai "anak".
@@ -168,7 +172,7 @@ function saringPeriode(bagian) {
 // <endpoint>/{id}, satu per satu karena Zahir memutus permintaan paralel. Hasilnya disimpan sampai dokumen berubah.
 const adaRincian = r => Array.isArray(r?.line_items) && r.line_items.some(x => x && x.quantity != null);
 // hanya kolom yang dipakai yang disimpan; master barang pada respons detail sangat besar
-const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
+const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, unit_cost: x.unit_cost, warehouse: x.warehouse && { id: x.warehouse.id, name: x.warehouse.name }, discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
   description: x.description, project: x.project && { id: x.project.id, name: x.project.name }, department: x.department && { id: x.department.id, name: x.department.name },
   product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, category: x.product.category && { name: x.product.category.name } } });
 async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now }) {
@@ -184,7 +188,7 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
       try {
         const r = await ambil(rec.id), j = r.json?.line_items ? r.json : r.json?.data;
         if (r.status < 300 && adaRincian(j)) {
-          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name } };
+          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: j.warehouse && { id: j.warehouse.id, name: j.warehouse.name }, created: j.created && { user: j.created.user && { name: j.created.user.name } } };
           simpanan.delete(k); simpanan.set(k, { cap, at: jam(), d }); gagalBeruntun = 0;
           if (simpanan.size > 20000) simpanan.delete(simpanan.keys().next().value);
         } else {
@@ -193,11 +197,30 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
         }
       } catch (e) { info.galat = e.message; if (++gagalBeruntun >= 3) berhenti = true; }
     }
-    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department }); }
+    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department, warehouse: rec.warehouse || d.warehouse, created: rec.created || d.created }); }
     else { info.kurang++; belum.add(String(rec.number || '')); out.push(rec); }
   }
   return { catatan: out, info, belum };
 }
 const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results ?? j.data ?? j.items ?? j.rows)); if (Array.isArray(a)) return a; if (a && typeof a === 'object') { for (const v of Object.values(a)) if (Array.isArray(v)) return v; } return []; };
 
-module.exports = { LAPORAN, saringPeriode, lengkapiRincian, seragamDokumen, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };
+// riwayat sample: satu baris per dokumen × barang. Bentuknya mengikuti dokumen inventory_adjustments Zahir (bukan tebakan).
+function sampleBaris(catatan) {
+  const out = [];
+  for (const d of catatan) {
+    if (!d || !Array.isArray(d.line_items)) continue;
+    d.line_items.forEach((x, i) => {
+      if (!x) return;
+      const qty = angka(x.quantity), harga = angka(x.unit_cost), gd = x.warehouse || d.warehouse || {}, dept = x.department || d.department || {}, pr = x.project || d.project || {};
+      out.push({ transaction_id: String(d.id || d.number || ''), tanggal: tgl10(d.date), nomor: String(d.number || ''), jenis: qty < 0 ? 'out' : 'in', baris: i + 1,
+        keterangan: String(d.description || ''), status: String(d.status?.name || d.status || ''), dibuat: String(d.created?.user?.name || ''),
+        warehouse_id: String(gd.id || gd.name || ''), nama_gudang: String(gd.name || ''), project_id: String(dept.name || ''), nama_area: String(dept.name || ''),
+        salesman_id: String(pr.id || pr.name || ''), nama_salesman: String(pr.name || ''),
+        product_id: String(x.product?.id || x.product?.code || ''), kode_produk: String(x.product?.code || ''), nama_produk: String(x.product?.name || ''), satuan: String(x.unit?.name || x.unit?.code || ''),
+        qty, harga, nilai: qty * harga });
+    });
+  }
+  return out;
+}
+
+module.exports = { sampleBaris, LAPORAN, saringPeriode, lengkapiRincian, seragamDokumen, pecah, seragam, perDokumen, perBaris, penawaranBaris, listOf, angka, K };

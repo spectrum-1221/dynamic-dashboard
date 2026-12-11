@@ -536,3 +536,5 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .sm-qty{display:inline-flex;align-items:center;gap:6px}
 .sm-qty i{font-style:normal;font-weight:800;font-size:16px;width:12px;text-align:center;color:var(--green)}
 .sm-qty.keluar i{color:var(--red)}
+.sm-desk{display:flex;align-items:center;gap:8px}
+.sm-desk b{flex:none;font-size:14px;color:var(--ink)}

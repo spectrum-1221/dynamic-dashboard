@@ -403,9 +403,15 @@ app.get('/laporan/:jenis', async (req, res) => {
     const bagian = []; for (const [x, y] of bulanan(d1, d2)) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y, { segar }) });
     tDaftar = Date.now() - t0;
     let mentah = LAP.LAPORAN[jenis].saringUlang ? LAP.saringPeriode(bagian) : bagian.flatMap(b => b.catatan), rinci = null;
+    if (LAP.LAPORAN[jenis].saringDok) mentah = mentah.filter(LAP.LAPORAN[jenis].saringDok);   // mis. hanya dokumen Sample In/Out, sebelum rincian diambil
     if (LAP.LAPORAN[jenis].rincianPerDokumen) {
       rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
       mentah = rinci.catatan; tRincian = Date.now() - t0 - tDaftar;
+    }
+    if (jenis === 'sample') {
+      const rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
+      if (rinci) for (const r of rows) if (rinci.belum.has(r.nomor)) r.qty_belum = true;
+      return kirimJson(req, res, { waktu: { total: Date.now() - t0, daftar: tDaftar, rincian: tRincian }, rows, peta: {}, mentah: izin.salesman ? undefined : mentah.length, rincian: rinci && !izin.salesman ? rinci.info : undefined });
     }
     const peta = {}; const baris = rinci ? LAP.seragamDokumen(mentah, peta) : LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
     const rows = AKSES.saringBaris(jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris), izin);
@@ -480,7 +486,9 @@ function payloadSample(b) {
     if (x.harga !== '' && x.harga != null) { const h = Number(x.harga); if (!Number.isFinite(h) || h < 0) salah(`Baris ${i + 1}: harga pokok tidak valid`); o.unit_cost = h; }
     return o;
   });
-  const p = { date: b.tanggal, description: String(b.deskripsi || '').trim().slice(0, 250) || (b.jenis === 'in' ? 'Sample In' : 'Sample Out'), warehouse: gudang, line_items };
+  // deskripsi SELALU diawali "Sample In" / "Sample Out": penanda dokumen buatan dashboard untuk menu Riwayat Sample
+  const awal = b.jenis === 'in' ? 'Sample In' : 'Sample Out', tambahan = String(b.deskripsi || '').trim().replace(/^sample\s*(in|out)\b[\s,.:;-]*/i, '').slice(0, 220);
+  const p = { date: b.tanggal, description: awal + (tambahan ? ', ' + tambahan : ''), warehouse: gudang, line_items };
   const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
   if (departemen) p.department = departemen; if (proyek) p.project = proyek;
   return p;

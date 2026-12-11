@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const MENU = ['analitik', 'penawaran', 'pelanggan', 'barang', 'diminta'];
 const CAKUPAN = ['semua', 'tim', 'sendiri'];
 // menu yang boleh meminta tiap laporan
-const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'] };
+const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], sample: ['diminta'] };
 const BAWAAN = () => ({
   versi: 0,
   peran: [

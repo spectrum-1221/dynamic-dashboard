@@ -6,7 +6,7 @@
 let SM = { jenis: 'in', master: null, masterKey: '', baris: [], kunci: '', deskOtomatis: true, kirim: false };
 
 // tombol hanya tampil di menu Barang Diminta dan bila peran boleh input sample
-function aturAksiSample() { $('#aksiSample').classList.toggle('hide', !(HAL && HAL.cq === 'lap:pindah' && IZIN && IZIN.sample)); }
+function aturAksiSample() { $('#aksiSample').classList.toggle('hide', !(HAL && (HAL.cq === 'lap:pindah' || HAL.cq === 'lap:sample') && IZIN && IZIN.sample)); }
 $$('[data-sample]').forEach(b => b.onclick = () => bukaSample(b.dataset.sample));
 
 const smSimpanan = { get: k => L.get('sm.' + k + '.' + coKey()) || '', set: (k, v) => L.set('sm.' + k + '.' + coKey(), v || '') };
@@ -34,7 +34,7 @@ async function bukaSample(jenis) {
   $('#smCatatan').innerHTML = masuk ? 'Sample In dicatat ke Zahir dengan jumlah <b>positif</b> (stok bertambah).'
     : 'Sample Out dicatat ke Zahir dengan jumlah <b>negatif</b> (stok berkurang). Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.';
   $('#smErr').textContent = ''; $('#smBaris').innerHTML = ''; $('#smSimpan').disabled = true;
-  $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = '';
+  $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = ''; $('#smDeskAwal').textContent = (masuk ? 'Sample In' : 'Sample Out') + ',';
   $('#dlgSample').showModal();
   try {
     const m = await muatMaster(), b = m.bawaan || {};
@@ -50,7 +50,7 @@ async function bukaSample(jenis) {
 function deskBawaan() {
   if (!SM.deskOtomatis) return;
   const g = $('#smGudang').selectedOptions[0];
-  $('#smDesk').value = (SM.jenis === 'in' ? 'Sample In' : 'Sample Out') + (g && g.value ? ', ' + g.textContent.replace(/^.* · /, '') : '');
+  $('#smDesk').value = g && g.value ? g.textContent.replace(/^.* · /, '') : '';   // awalan "Sample In/Out," tetap, tampil di depan kolom
 }
 $('#smGudang').addEventListener('change', deskBawaan);
 $('#smDesk').addEventListener('input', () => { SM.deskOtomatis = false; });
@@ -172,6 +172,9 @@ $('#fSample').addEventListener('submit', async e => {
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
     toast(`${keluar ? 'Sample Out' : 'Sample In'} tersimpan di Zahir${r.nomor ? ': ' + r.nomor : ''}`);
+    // riwayat sample diambil ulang supaya dokumen baru langsung terlihat
+    for (const k of [...CACHE.keys()]) if (k.includes('|lap:sample|')) CACHE.delete(k);
+    if (HAL && HAL.cq === 'lap:sample') tampil();
   } catch (er) {
     $('#smErr').textContent = er.message;
   } finally { SM.kirim = false; $('#smSimpan').disabled = false; $('#smSimpan').textContent = 'Simpan ke Zahir'; }
