@@ -446,10 +446,17 @@ app.get('/master/:jenis', async (req, res) => {
     if (jenis === 'bawaan') { const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers); return res.status(r.status < 300 ? 200 : r.status).json(r.status < 300 ? (r.json?.data || r.json) : { error: pesanZ(r.json) || 'HTTP ' + r.status }); }
     const ep = MASTER[jenis]; if (!ep) return res.status(404).json({ error: 'Data master tidak dikenal' });
     const q = String(req.query.q || '').trim().slice(0, 60);
-    const qs = new URLSearchParams({ per_page: jenis === 'produk' ? 50 : 500, page: 1, ...(q ? { search: q } : {}) }).toString();
-    const r = await zfetch(a.url(ep, qs), a.headers);
-    if (r.status >= 300) return res.status(r.status === 404 ? 404 : 502).json({ error: `${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}` });
-    let list = LAP.listOf(r.json).filter(x => x && x.id).map(x => ringkasMaster(jenis, x));
+    // tanpa kata cari: SEMUA halaman diambil (berurutan) supaya daftar bisa langsung dipilih di form; dengan kata cari cukup satu halaman
+    const per = q ? 50 : 500, mentah = [], lihat = new Set();
+    for (let page = 1; page <= (q ? 1 : 40); page++) {
+      const r = await zfetch(a.url(ep, new URLSearchParams({ per_page: per, page, ...(q ? { search: q } : {}) }).toString()), a.headers);
+      if (r.status >= 300) { if (page > 1) break; return res.status(r.status === 404 ? 404 : 502).json({ error: `${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}` }); }
+      const rows = LAP.listOf(r.json); let baru = 0;
+      for (const x of rows) if (x && x.id && !lihat.has(x.id)) { lihat.add(x.id); mentah.push(x); baru++; }
+      const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
+      if (!baru || rows.length < per || (tp && page >= tp)) break;   // halaman terakhir, atau API mengabaikan page
+    }
+    let list = mentah.map(x => ringkasMaster(jenis, x));
     // bila Zahir mengabaikan parameter search, saring di sini
     if (q) { const k = q.toLowerCase(); const cocok = list.filter(x => (x.code + ' ' + x.name).toLowerCase().includes(k)); if (cocok.length || jenis !== 'produk') list = cocok; }
     if (jenis === 'produk') list = list.filter(x => !x.jasa);

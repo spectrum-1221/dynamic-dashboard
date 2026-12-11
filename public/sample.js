@@ -3,7 +3,7 @@
    Dimuat setelah app.js; memakai utilitas app.js ($, api, esc, toast, ask, IZIN, HAL, st, coKey, L, num, rp, qf, ymd). */
 'use strict';
 
-let SM = { jenis: 'in', master: null, masterKey: '', produk: new Map(), baris: [], kunci: '', deskOtomatis: true, kirim: false };
+let SM = { jenis: 'in', master: null, masterKey: '', baris: [], kunci: '', deskOtomatis: true, kirim: false };
 
 // tombol hanya tampil di menu Barang Diminta dan bila peran boleh input sample
 function aturAksiSample() { $('#aksiSample').classList.toggle('hide', !(HAL && HAL.cq === 'lap:pindah' && IZIN && IZIN.sample)); }
@@ -17,11 +17,12 @@ const pilihAda = (list, ...calon) => calon.find(c => c && list.some(x => x.id ==
 async function muatMaster() {
   if (SM.master && SM.masterKey === coKey()) return SM.master;
   const m = {};
-  for (const [k, ep] of [['gudang', 'gudang'], ['dept', 'departemen'], ['proyek', 'proyek'], ['akun', 'akun']]) {
+  for (const [k, ep] of [['gudang', 'gudang'], ['dept', 'departemen'], ['proyek', 'proyek'], ['akun', 'akun'], ['produk', 'produk']]) {
     $('#smSub').textContent = 'Mengambil data ' + ep + ' dari Zahir…';
     m[k] = (await api('/master/' + ep)).results || [];
   }
   try { $('#smSub').textContent = 'Mengambil nilai bawaan…'; m.bawaan = await api('/master/bawaan'); } catch { m.bawaan = {}; }
+  m.produk.sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name), 'id', { numeric: true }));
   SM.master = m; SM.masterKey = coKey(); return m;
 }
 
@@ -68,7 +69,7 @@ function gambarBaris() {
     const total = b.harga !== '' && b.qty !== '' ? (keluar ? -1 : 1) * num(b.qty) * num(b.harga) : null;
     return `<tr data-i="${i}">
       <td class="muted">${i + 1}</td>
-      <td class="sm-produk"><input data-f="produk" list="smProdukList" placeholder="Ketik kode / nama produk" value="${esc(b.produk ? labelProduk(b.produk) : b.cari || '')}" autocomplete="off"></td>
+      <td class="sm-produk"><div class="sm-cb"><input data-f="produk" placeholder="Pilih kode barang…" value="${esc(b.produk ? labelProduk(b.produk) : b.cari || '')}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="smPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></td>
       <td><select data-f="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>
       <td class="num"><input data-f="qty" type="number" min="0" step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0"></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
@@ -79,23 +80,15 @@ function gambarBaris() {
 }
 const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') + p.name;
 
-let cariT = 0;
 $('#smBaris').addEventListener('input', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
-  if (f === 'produk') {
-    const v = e.target.value, p = SM.produk.get(v);
-    if (p) return pasangProduk(b, p);
-    b.produk = null; b.cari = v; clearTimeout(cariT);
-    if (v.trim().length >= 2) cariT = setTimeout(() => cariProduk(v.trim()), 300);
-    return;
-  }
+  if (f === 'produk') { b.produk = null; b.cari = e.target.value; bukaPanel(e.target); return; }
   if (f === 'qty' || f === 'harga') { b[f] = e.target.value; const td = tr.children[6]; const keluar = SM.jenis === 'out';
     td.innerHTML = b.harga !== '' && b.qty !== '' ? esc(rp((keluar ? -1 : 1) * num(b.qty) * num(b.harga))) : '<span class="muted">—</span>'; }
 });
 $('#smBaris').addEventListener('change', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
   if (f === 'akun' || f === 'satuan') b[f] = e.target.value;
-  if (f === 'produk' && !b.produk && e.target.value) { const p = SM.produk.get(e.target.value); if (p) pasangProduk(b, p); }
 });
 $('#smBaris').addEventListener('click', e => {
   const h = e.target.closest('[data-hapus]'); if (!h) return;
@@ -103,13 +96,46 @@ $('#smBaris').addEventListener('click', e => {
 });
 $('#smTambah').onclick = () => tambahBaris();
 
-async function cariProduk(q) {
-  try {
-    const j = await api('/master/produk?q=' + encodeURIComponent(q));
-    for (const p of j.results || []) SM.produk.set(labelProduk(p), p);
-    $('#smProdukList').innerHTML = (j.results || []).map(p => `<option value="${esc(labelProduk(p))}"></option>`).join('');
-  } catch (e) { $('#smErr').textContent = 'Produk tidak bisa dicari: ' + e.message; }
+// ---- dropdown produk: klik untuk melihat SEMUA kode barang, ketik untuk menyaring, panah + Enter untuk memilih ----
+const PANEL_MAKS = 300;
+let PANEL = { inp: null, isi: [], aktif: 0 };
+function bukaPanel(inp) {
+  const q = inp.value.trim().toLowerCase(), semua = SM.master?.produk || [];
+  const dipilih = SM.baris[+inp.closest('tr').dataset.i]?.produk;
+  const cocok = q && !(dipilih && inp.value === labelProduk(dipilih)) ? semua.filter(p => (p.code + ' ' + p.name).toLowerCase().includes(q)) : semua;
+  PANEL = { inp, isi: cocok.slice(0, PANEL_MAKS), aktif: 0 };
+  const el = $('#smPanel');
+  el.innerHTML = (PANEL.isi.length ? PANEL.isi.map((p, i) => `<li role="option" data-p="${i}"${i === 0 ? ' class="on"' : ''}><b>${esc(p.code || '—')}</b><span>${esc(p.name)}</span></li>`).join('') : '<li class="kosong">Tidak ada produk yang cocok.</li>')
+    + (cocok.length > PANEL_MAKS ? `<li class="kosong">${n0(cocok.length - PANEL_MAKS)} produk lain — ketik untuk menyaring.</li>` : '');
+  const r = inp.getBoundingClientRect(), bawah = innerHeight - r.bottom;
+  Object.assign(el.style, { left: r.left + 'px', width: Math.max(r.width, 360) + 'px', top: (bawah > 260 ? r.bottom + 4 : Math.max(8, r.top - 264)) + 'px' });
+  el.hidden = false; inp.setAttribute('aria-expanded', 'true'); el.scrollTop = 0;
 }
+function tutupPanel() { $('#smPanel').hidden = true; if (PANEL.inp) PANEL.inp.setAttribute('aria-expanded', 'false'); PANEL.inp = null; }
+function pilihPanel(i) {
+  const p = PANEL.isi[i], inp = PANEL.inp; if (!p || !inp) return;
+  const b = SM.baris[+inp.closest('tr').dataset.i]; tutupPanel(); pasangProduk(b, p);
+}
+function sorotPanel(i) {
+  const li = $$('#smPanel li[data-p]'); if (!li.length) return;
+  PANEL.aktif = (i + li.length) % li.length; li.forEach((x, k) => x.classList.toggle('on', k === PANEL.aktif)); li[PANEL.aktif].scrollIntoView({ block: 'nearest' });
+}
+$('#smBaris').addEventListener('focusin', e => { if (e.target.dataset.f === 'produk') { e.target.select(); bukaPanel(e.target); } });
+$('#smBaris').addEventListener('click', e => { const cb = e.target.closest('.sm-cb'); if (cb) { const inp = cb.querySelector('input'); if (PANEL.inp !== inp) { inp.focus(); bukaPanel(inp); } } });
+$('#smBaris').addEventListener('keydown', e => {
+  if (e.target.dataset.f !== 'produk') return;
+  if ($('#smPanel').hidden && e.key === 'ArrowDown') { bukaPanel(e.target); e.preventDefault(); return; }
+  if ($('#smPanel').hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sorotPanel(PANEL.aktif + (e.key === 'ArrowDown' ? 1 : -1)); }
+  else if (e.key === 'Enter') { e.preventDefault(); pilihPanel(PANEL.aktif); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); tutupPanel(); }
+  else if (e.key === 'Tab') tutupPanel();
+});
+$('#smPanel').addEventListener('mousedown', e => { const li = e.target.closest('li[data-p]'); if (li) { e.preventDefault(); pilihPanel(+li.dataset.p); } });
+$('#dlgSample').addEventListener('mousedown', e => { if (!$('#smPanel').hidden && !e.target.closest('#smPanel') && !e.target.closest('.sm-cb')) tutupPanel(); });
+$('#dlgSample').addEventListener('cancel', e => { if (!$('#smPanel').hidden) { e.preventDefault(); tutupPanel(); } });
+$('#dlgSample').addEventListener('close', tutupPanel);
+$('.sm-isi').addEventListener('scroll', () => { if (PANEL.inp) bukaPanel(PANEL.inp); });
 function pasangProduk(b, p) {
   b.produk = p; b.cari = ''; b.satuan = p.units[0]?.id || '';
   if (!b.akun && p.persediaan && SM.master.akun.some(a => a.id === p.persediaan)) b.akun = p.persediaan;
