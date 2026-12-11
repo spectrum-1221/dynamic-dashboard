@@ -13,9 +13,9 @@ const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelang
 const BAWAAN = () => ({
   versi: 0,
   peran: [
-    { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true },
-    { id: 'supervisor', nama: 'Supervisor', menu: ['analitik', 'penawaran', 'pelanggan', 'barang'], cakupan: 'tim', ekspor: true },
-    { id: 'salesman', nama: 'Salesman', menu: ['penawaran', 'pelanggan', 'barang'], cakupan: 'sendiri', ekspor: false },
+    { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true },
+    { id: 'supervisor', nama: 'Supervisor', menu: ['analitik', 'penawaran', 'pelanggan', 'barang'], cakupan: 'tim', ekspor: true, sample: false },
+    { id: 'salesman', nama: 'Salesman', menu: ['penawaran', 'pelanggan', 'barang'], cakupan: 'sendiri', ekspor: false, sample: false },
   ],
   tim: [],
   pengguna: [],
@@ -33,7 +33,7 @@ function rapikan(c) {
   if (c.peran.length > 30 || c.tim.length > 100 || c.pengguna.length > 1000) throw galat('Terlalu banyak peran/tim/pengguna');
   const unik = (arr, f, apa) => { const s = new Set(); for (const x of arr) { const k = f(x); if (s.has(k)) throw galat(`${apa} ganda: ${k}`); s.add(k); } return arr; };
   const peran = unik(c.peran.map(p => {
-    const o = { id: teks(p.id, 40), nama: teks(p.nama, 60), menu: MENU.filter(m => (p.menu || []).includes(m)), cakupan: CAKUPAN.includes(p.cakupan) ? p.cakupan : 'sendiri', ekspor: p.ekspor === true };
+    const o = { id: teks(p.id, 40), nama: teks(p.nama, 60), menu: MENU.filter(m => (p.menu || []).includes(m)), cakupan: CAKUPAN.includes(p.cakupan) ? p.cakupan : 'sendiri', ekspor: p.ekspor === true, sample: p.sample === true };
     if (!/^[\w-]+$/.test(o.id) || !o.nama || o.id === 'admin') throw galat('Nama peran wajib diisi');
     return o;
   }), p => p.id, 'Peran');
@@ -56,7 +56,7 @@ function rapikan(c) {
 // salesman: null = semua data; array = hanya baris dengan salesman_id tersebut (array kosong = tidak ada data)
 function izinUntuk(konfig, email, admins = daftarAdmin()) {
   const e = normEmail(email); if (!e) return null;
-  if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, salesman: null };
+  if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true, salesman: null };
   const u = (konfig.pengguna || []).find(x => x.email === e); if (!u) return null;
   const p = (konfig.peran || []).find(x => x.id === u.peran); if (!p) return null;
   let salesman = null;
@@ -64,7 +64,8 @@ function izinUntuk(konfig, email, admins = daftarAdmin()) {
   if (p.cakupan === 'tim') { const t = (konfig.tim || []).find(x => x.id === u.tim); salesman = t ? [...t.anggota] : []; }
   // laporan pindah gudang tidak memuat salesman, jadi tidak bisa dibatasi per orang → tidak diberikan
   const menu = salesman ? p.menu.filter(m => m !== 'diminta') : [...p.menu];
-  return { admin: false, email: e, peran: p.nama, menu, cakupan: p.cakupan, ekspor: p.ekspor, salesman };
+  // input Sample In/Out ada di menu Barang Diminta, jadi hanya untuk peran yang boleh membuka menu itu
+  return { admin: false, email: e, peran: p.nama, menu, cakupan: p.cakupan, ekspor: p.ekspor, sample: !!p.sample && menu.includes('diminta'), salesman };
 }
 const bolehLaporan = (izin, jenis) => !!izin && (MENU_LAPORAN[jenis] || []).some(m => izin.menu.includes(m));
 function saringBaris(rows, izin) {

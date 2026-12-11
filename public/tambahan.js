@@ -113,13 +113,14 @@ function gambarAkses() {
   const hapus = (j, i) => `<button class="btn small" type="button" data-hapus="${j}" data-i="${i}">Hapus</button>`;
   $('#aksesIsi').innerHTML = `
     <p class="muted small">Berlaku untuk semua perusahaan di instalasi ini. Admin ditentukan server: <b>${AK.admin.map(esc).join(', ')}</b>. Email yang tidak terdaftar tidak bisa membuka data.</p>
-    <h3 class="mt">Peran</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama peran</th><th>Menu</th><th>Data</th><th>Ekspor & cetak</th><th></th></tr></thead><tbody>
+    <h3 class="mt">Peran</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama peran</th><th>Menu</th><th>Data</th><th>Ekspor & cetak</th><th>Input sample</th><th></th></tr></thead><tbody>
     ${AK.peran.map((p, i) => `<tr><td><input data-j="peran" data-i="${i}" data-f="nama" value="${esc(p.nama)}" aria-label="Nama peran"></td>
       <td class="cek-grup">${Object.entries(NAMA_MENU).map(([m, t]) => `<label><input type="checkbox" data-j="peran" data-i="${i}" data-f="menu" value="${m}"${p.menu.includes(m) ? ' checked' : ''}> ${t}</label>`).join('')}</td>
       <td><select data-j="peran" data-i="${i}" data-f="cakupan" aria-label="Cakupan data">${Object.entries(NAMA_CAKUPAN).map(([v, t]) => opt(v, t, p.cakupan)).join('')}</select></td>
-      <td><input type="checkbox" data-j="peran" data-i="${i}" data-f="ekspor"${p.ekspor ? ' checked' : ''} aria-label="Boleh ekspor"></td><td>${hapus('peran', i)}</td></tr>`).join('')}
+      <td><input type="checkbox" data-j="peran" data-i="${i}" data-f="ekspor"${p.ekspor ? ' checked' : ''} aria-label="Boleh ekspor"></td>
+      <td><input type="checkbox" data-j="peran" data-i="${i}" data-f="sample"${p.sample ? ' checked' : ''} aria-label="Boleh input Sample In/Out" title="Boleh input Sample In / Sample Out ke Zahir (butuh menu Barang Diminta dan data semua)"></td><td>${hapus('peran', i)}</td></tr>`).join('')}
     </tbody></table></div><button class="btn small" type="button" data-tambah="peran">+ Peran</button>
-    <p class="muted small">Peran dengan data terbatas tidak mendapat menu Barang Diminta, karena laporan pindah gudang tidak memuat salesman.</p>
+    <p class="muted small">Peran dengan data terbatas tidak mendapat menu Barang Diminta, karena laporan pindah gudang tidak memuat salesman. <b>Input sample</b> menulis dokumen Inventory Adjustment ke Zahir dan hanya berlaku bila peran boleh membuka menu Barang Diminta.</p>
     <h3 class="mt">Tim</h3><p class="muted small" id="akInfoSales">${sales.length ? n0(sales.length) + ' salesman ditemukan pada data periode terpilih.' : 'Daftar salesman belum tersedia.'} <a href="#/akses" id="akMuatSales">Muat ulang daftar</a></p>
     ${AK.tim.map((t, i) => { const semua = [...new Set([...sales.map(s => s[0]), ...t.anggota])]; return `<div class="ak-tim"><div class="row"><input data-j="tim" data-i="${i}" data-f="nama" value="${esc(t.nama)}" aria-label="Nama tim">${hapus('tim', i)}</div>
       <div class="cek-grup">${semua.map(id => `<label><input type="checkbox" data-j="tim" data-i="${i}" data-f="anggota" value="${esc(id)}"${t.anggota.includes(id) ? ' checked' : ''}> ${esc(namaSales(id))}</label>`).join('') || '<span class="muted small">Belum ada salesman.</span>'}</div></div>`; }).join('')}
@@ -150,7 +151,7 @@ function pasangAkses() {
       AK[h].splice(+e.target.dataset.i, 1); AK_UBAH = true; return gambarAkses();
     }
     if (t) {
-      AK[t].push(t === 'peran' ? { id: idBaru('peran'), nama: 'Peran baru', menu: ['penawaran'], cakupan: 'sendiri', ekspor: false } : t === 'tim' ? { id: idBaru('tim'), nama: 'Tim baru', anggota: [] } : { email: '', peran: '', tim: '', salesman: '' });
+      AK[t].push(t === 'peran' ? { id: idBaru('peran'), nama: 'Peran baru', menu: ['penawaran'], cakupan: 'sendiri', ekspor: false, sample: false } : t === 'tim' ? { id: idBaru('tim'), nama: 'Tim baru', anggota: [] } : { email: '', peran: '', tim: '', salesman: '' });
       AK_UBAH = true; return gambarAkses();
     }
     if (e.target.id === 'akSimpan') {

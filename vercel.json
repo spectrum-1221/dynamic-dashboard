@@ -14,7 +14,9 @@
     { "source": "/akses", "destination": "/api" },
     { "source": "/akses/:path*", "destination": "/api" },
     { "source": "/auth/:path*", "destination": "/api" },
-    { "source": "/laporan/:jenis", "destination": "/api" }
+    { "source": "/laporan/:jenis", "destination": "/api" },
+    { "source": "/master/:jenis", "destination": "/api" },
+    { "source": "/sample", "destination": "/api" }
   ],
   "headers": [
     {

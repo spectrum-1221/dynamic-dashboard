@@ -162,7 +162,7 @@ const SIMPAN_AKSES = AKSES.buatPenyimpanan(DATA_DIR);
 const sesiDari = (req, token) => { const s = AKSES.bacaSesi(req.get('x-zahir-sesi'), token); return s && hostIdentitas(s.host) ? s : null; };
 // izin pengguna dari permintaan ini; manajemen akses mati → semua boleh. Gagal membaca penyimpanan → ditolak (kecuali Admin).
 async function izinDari(req, token) {
-  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, salesman: null };
+  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, sample: true, salesman: null };
   const s = sesiDari(req, token);
   if (!s) throw Object.assign(new Error('Sesi akses tidak berlaku — silakan login ulang'), { status: 401 });
   const admin = AKSES.daftarAdmin().includes(s.email);
@@ -316,7 +316,7 @@ app.get('/sesi', async (req, res) => { const a = await requireAuth(req, res); if
 const balasGalat = (res, e) => res.status(e.status || 500).json({ error: e.message });
 app.get('/akses/saya', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
-  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor }); }
+  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, sample: !!i.sample }); }
   catch (e) { balasGalat(res, e); }
 });
 async function wajibAdmin(req, res) {
@@ -416,6 +416,91 @@ app.get('/laporan/:jenis', async (req, res) => {
     res.setHeader('Server-Timing', `daftar;dur=${tDaftar}, rincian;dur=${tRincian}, total;dur=${waktu.total}`);
     kirimJson(req, res, { waktu, rows, baris: jenis === 'pindah' ? undefined : AKSES.saringBaris(LAP.penawaranBaris(baris), izin), peta, mentah: izin.salesman ? undefined : mentah.length, rincian: rinci && !izin.salesman ? rinci.info : undefined, contoh: bolehContoh ? mentah.slice(0, 2) : undefined, period: PERIOD_OK.get(jenis + '|' + hostOf(a.base)) ?? null });
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// ---------- input Sample In / Sample Out (Inventory Adjustment Zahir) ----------
+// Satu-satunya bagian dashboard yang MENULIS ke Zahir. Dokumen dibuat atas nama akun Zahir yang sedang login,
+// jadi hak akses akun itu di Zahir tetap berlaku. Sample In = qty positif, Sample Out = qty negatif.
+async function wajibSample(req, res) {
+  const a = await requireAuth(req, res); if (!a) return null;
+  try { const i = await izinDari(req, a.token); if (!i.sample) throw Object.assign(new Error('Peran Anda tidak memiliki izin input sample'), { status: 403 }); return { a, izin: i }; }
+  catch (e) { balasGalat(res, e); return null; }
+}
+const MASTER = {
+  gudang: '/api/v2/warehouses', departemen: '/api/v2/departments', proyek: '/api/v2/projects',
+  akun: '/api/v2/accounts', produk: '/api/v2/products',
+};
+const ringkasMaster = (jenis, x) => {
+  const o = { id: x.id, code: x.code_formatted || x.code || '', name: x.name || x.alias_name || '' };
+  if (jenis === 'produk') {
+    const units = new Map(); if (x.unit?.id) units.set(x.unit.id, { id: x.unit.id, name: x.unit.name || x.unit.code, konversi: 1 });
+    for (const c of x.unit_conversions || []) if (c?.unit?.id && !units.has(c.unit.id)) units.set(c.unit.id, { id: c.unit.id, name: c.unit.name || c.unit.code, konversi: Number(c.conversion_value ?? c.conversion) || 1 });
+    Object.assign(o, { units: [...units.values()], hpp: Number(x.unit_cogs ?? x.unit_cost) || 0, persediaan: x.default_account?.inventory?.id || '', jasa: !!x.is_service, stok: x.is_tracked_as_inventory !== false });
+  }
+  return o;
+};
+app.get('/master/:jenis', async (req, res) => {
+  const ok = await wajibSample(req, res); if (!ok) return; const { a } = ok;
+  const jenis = req.params.jenis;
+  try {
+    if (jenis === 'bawaan') { const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers); return res.status(r.status < 300 ? 200 : r.status).json(r.status < 300 ? (r.json?.data || r.json) : { error: pesanZ(r.json) || 'HTTP ' + r.status }); }
+    const ep = MASTER[jenis]; if (!ep) return res.status(404).json({ error: 'Data master tidak dikenal' });
+    const q = String(req.query.q || '').trim().slice(0, 60);
+    const qs = new URLSearchParams({ per_page: jenis === 'produk' ? 50 : 500, page: 1, ...(q ? { search: q } : {}) }).toString();
+    const r = await zfetch(a.url(ep, qs), a.headers);
+    if (r.status >= 300) return res.status(r.status === 404 ? 404 : 502).json({ error: `${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}` });
+    let list = LAP.listOf(r.json).filter(x => x && x.id).map(x => ringkasMaster(jenis, x));
+    // bila Zahir mengabaikan parameter search, saring di sini
+    if (q) { const k = q.toLowerCase(); const cocok = list.filter(x => (x.code + ' ' + x.name).toLowerCase().includes(k)); if (cocok.length || jenis !== 'produk') list = cocok; }
+    if (jenis === 'produk') list = list.filter(x => !x.jasa);
+    kirimJson(req, res, { results: list });
+  } catch (e) { balasGalat(res, e); }
+});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SIMPAN_SAMPLE = new Map();   // kunci idempoten → hasil, supaya klik ganda / kirim ulang tidak membuat dua dokumen
+function payloadSample(b) {
+  const salah = m => { throw Object.assign(new Error(m), { status: 400 }); };
+  const id = (v, apa, wajib = true) => { v = String(v || '').trim(); if (!v) { if (wajib) salah(apa + ' wajib dipilih'); return null; } if (!UUID.test(v)) salah(apa + ' tidak valid'); return { id: v }; };
+  if (!['in', 'out'].includes(b.jenis)) salah('Jenis harus Sample In atau Sample Out');
+  if (!TGL.test(String(b.tanggal || ''))) salah('Tanggal tidak valid');
+  const baris = Array.isArray(b.baris) ? b.baris : []; if (!baris.length) salah('Isi minimal satu barang'); if (baris.length > 200) salah('Terlalu banyak baris (maks. 200)');
+  const tanda = b.jenis === 'in' ? 1 : -1;
+  const gudang = id(b.gudang, 'Gudang'), departemen = id(b.departemen, 'Departemen', false), proyek = id(b.proyek, 'Proyek', false);
+  const line_items = baris.map((x, i) => {
+    const qty = Number(x.qty); if (!Number.isFinite(qty) || qty <= 0) salah(`Baris ${i + 1}: jumlah harus lebih dari 0`);
+    const o = { line_number: i + 1, product: id(x.produk, `Baris ${i + 1}: produk`), account: id(x.akun, `Baris ${i + 1}: akun`), unit: id(x.satuan, `Baris ${i + 1}: satuan`), quantity: tanda * qty, warehouse: gudang };
+    if (departemen) o.department = departemen; if (proyek) o.project = proyek;
+    if (x.harga !== '' && x.harga != null) { const h = Number(x.harga); if (!Number.isFinite(h) || h < 0) salah(`Baris ${i + 1}: harga pokok tidak valid`); o.unit_cost = h; }
+    return o;
+  });
+  const p = { date: b.tanggal, description: String(b.deskripsi || '').trim().slice(0, 250) || (b.jenis === 'in' ? 'Sample In' : 'Sample Out'), warehouse: gudang, line_items };
+  const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
+  if (departemen) p.department = departemen; if (proyek) p.project = proyek;
+  return p;
+}
+app.post('/sample', async (req, res) => {
+  const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
+  try {
+    const b = req.body || {}, payload = payloadSample(b);
+    const kunci = idOf(a.owner, String(b.kunci || '').slice(0, 64));
+    if (b.kunci && SIMPAN_SAMPLE.has(kunci)) return res.json({ ...SIMPAN_SAMPLE.get(kunci), ulang: true });
+    // endpoint simpan: /api/v2/inventory_adjustments; bila server Zahir tidak mengenalnya, coba endpoint "defaults"
+    // (hanya bila rute tidak ada: 405, atau 404 tanpa rincian "record not found" — 404 dengan rincian berarti data rujukan tidak ditemukan)
+    let ep = '/api/v2/inventory_adjustments', r = await zfetch(a.url(ep), a.headers, 'POST', payload);
+    if (r.status === 405 || (r.status === 404 && !r.json?.error?.detail)) {
+      const r2 = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers, 'POST', payload);
+      if (r2.status !== 404 && r2.status !== 405) { r = r2; ep = '/api/v2/defaults/inventory_adjustments'; }
+    }
+    const doc = r.json?.data && !r.json.id ? r.json.data : r.json;
+    if (r.status >= 300 || !doc || !doc.id) {
+      console.warn(`[sample] gagal (${ep}, HTTP ${r.status}) oleh ${izin.email || a.user || '-'}:`, JSON.stringify(r.json).slice(0, 500));
+      return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak (HTTP ${r.status}): ${pesanZ(r.json) || (doc && !doc.id ? 'dokumen tidak dibuat' : 'tanpa pesan')}`, detail: r.json?.error?.detail || undefined });
+    }
+    const hasil = { id: doc.id, nomor: doc.number || '', tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
+    console.log(`[sample] ${b.jenis === 'in' ? 'Sample In' : 'Sample Out'} ${hasil.nomor} dibuat oleh ${izin.email || a.user || '-'}`);
+    if (b.kunci) { SIMPAN_SAMPLE.set(kunci, hasil); if (SIMPAN_SAMPLE.size > 500) SIMPAN_SAMPLE.delete(SIMPAN_SAMPLE.keys().next().value); }
+    res.json(hasil);
+  } catch (e) { balasGalat(res, e); }
 });
 
 app.use((err, req, res, next) => { res.status(500).json({ error: err.message || String(err) }); });

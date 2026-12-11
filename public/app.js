@@ -147,7 +147,7 @@ async function bukaPerusahaan(c) {
   } catch {}
   if (detail?.access_token) st.token = detail.access_token;
   st.slug = (findSlug(detail) || c.slug || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  st.company = { id: c.id, name: coName(detail) || c.name }; st.dataBase = st.server;
+  const nmDetail = coName(detail); st.company = { id: c.id, name: nmDetail !== '(tanpa nama)' ? nmDetail : c.name };   // detail user_companies bisa tanpa nama perusahaan st.dataBase = st.server;
   await pakaiDatabase();
 }
 $('#btnSingleDb').onclick = async e => { e.preventDefault(); let h = ''; try { h = new URL(st.server).hostname; } catch {} st.company = { id: null, name: h }; st.slug = h; st.dataBase = st.server; await pakaiDatabase(); };
@@ -655,6 +655,7 @@ async function rute() {
   if (tujuan === 'akses') { $('#pageTitle').textContent = 'Tim & Akses'; $('#filters').classList.add('hide'); banner(''); halaman('pgAkses'); bukaAkses(); return; }
   if (tujuan === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; $('#filters').classList.add('hide'); halaman('pgSet'); $('#sArea').value = SET.area; return; }
   TERAKHIR = tujuan; HAL = PAGES[TERAKHIR];
+  if (typeof aturAksiSample === 'function') aturAksiSample();
   $('#pageTitle').textContent = HAL.judul; $('#filters').classList.remove('hide'); halaman('pgDash');
   $('#fSalesW').classList.toggle('hide', !HAL.sales); $('#fGudangW').classList.toggle('hide', !HAL.gudang);
   $('#dCari').value = ''; window.scrollTo(0, 0);
@@ -667,6 +668,8 @@ async function tampil() {
   WAKTU_MUAT = 0; infoPeriode();
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
+  // judul, keterangan & pilihan tampilan laporan menu sebelumnya jangan tertinggal selama data menu ini dimuat
+  $('#dTitle').textContent = 'Laporan detail'; $('#dSub').innerHTML = ''; $('#dMode').classList.add('hide'); $('#dMode').innerHTML = '';
   MEMUAT = true; SIDIK = ''; SEBAGIAN = false; DATA = null; banner('');
   let digambar = 0;
   const kemajuan = (sementara, n, total, tahap) => {
