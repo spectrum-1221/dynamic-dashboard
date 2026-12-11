@@ -216,7 +216,7 @@ function banner(html) { const b = $('#banner'); b.innerHTML = html; b.classList.
 
 // ---- periode & pengambilan data ----
 function periode() {
-  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), v = $('#fPeriode').value;
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), v = HAL && HAL.tanpaFilter ? '12bulan' : $('#fPeriode').value;   // menu tanpa filter: 12 bulan terakhir
   if (v === 'bulan') return { dari: ymd(new Date(y, m, 1)), sampai: ymd(new Date(y, m + 1, 0)) };
   if (v === 'bulanlalu') return { dari: ymd(new Date(y, m - 1, 1)), sampai: ymd(new Date(y, m, 0)) };
   if (v === '3bulan') return { dari: ymd(new Date(y, m - 2, 1)), sampai: ymd(new Date(y, m + 1, 0)) };
@@ -257,6 +257,7 @@ let SEBAGIAN = false;   // true selama baru sebagian bulan yang masuk
 function dataLalu() { const p = !SEBAGIAN && BANDING && HAL && pembanding(); return p && LALU && LALU.key === kunciLalu(HAL, p) ? { ...LALU, p } : null; }
 // ambil data pembanding bila belum ada / sudah lama; mengembalikan true bila tampilan perlu digambar ulang
 async function muatLalu(h) {
+  if (h.tanpaFilter) return false;   // menu tanpa filter tidak memakai perbandingan periode
   const p = BANDING && pembanding(); if (!p) return false;
   const key = kunciLalu(h, p), lama = LALU && LALU.key === key ? LALU : null;
   if (lama && Date.now() - lama.at < UMUR_LALU) return false;
@@ -633,7 +634,7 @@ const PAGES = {
   pelanggan: { judul: 'Top 15 Pelanggan per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgPelanggan },
   barang: { judul: 'Top 15 Barang per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgBarang },
   diminta: { judul: 'Top 15 Barang Diminta (Pindah Gudang)', cq: 'lap:pindah', gudang: true, render: pgTransfer },
-  sample: { judul: 'Sample In / Sample Out', cq: 'lap:sample', sales: true, gudang: true, render: pgSample },
+  sample: { judul: 'Sample In / Sample Out', cq: 'lap:sample', tanpaFilter: true, render: pgSample },
 };
 // menu Sample mengikuti izin menu Barang Diminta
 const bolehMenu = n => !!IZIN && IZIN.menu.includes(n === 'sample' ? 'diminta' : n);
@@ -659,7 +660,7 @@ async function rute() {
   if (tujuan === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; $('#filters').classList.add('hide'); halaman('pgSet'); $('#sArea').value = SET.area; return; }
   TERAKHIR = tujuan; HAL = PAGES[TERAKHIR];
   if (typeof aturAksiSample === 'function') aturAksiSample();
-  $('#pageTitle').textContent = HAL.judul; $('#filters').classList.remove('hide'); halaman('pgDash');
+  $('#pageTitle').textContent = HAL.judul; $('#filters').classList.toggle('hide', !!HAL.tanpaFilter); $('.f-ket').classList.toggle('hide', !!HAL.tanpaFilter); halaman('pgDash');
   $('#fSalesW').classList.toggle('hide', !HAL.sales); $('#fGudangW').classList.toggle('hide', !HAL.gudang);
   $('#dCari').value = ''; window.scrollTo(0, 0);
   tampil();
@@ -926,13 +927,14 @@ const JENIS_S = { in: 'Sample In', out: 'Sample Out' };
 const badgeS = j => `<span class="st st-${j === 'in' ? 'approved' : 'rejected'}">${JENIS_S[j] || j}</span>`;
 // menu Sample: tombol input Sample In / Sample Out + daftar transaksinya (tanpa kartu & grafik)
 function pgSample(all) {
-  const rows = saring(all, { gudang: r => r.warehouse_id || TANPA });
+  const rows = all;   // tanpa filter: semua transaksi sample 12 bulan terakhir
   $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
   const mode = VIEW.sample || 'baris';
   const opsi = { opts: [['baris', 'Per barang'], ['dok', 'Per dokumen']], val: mode, fn: v => { VIEW.sample = v; pgSample(all); } };
   const A = labelArea(), urut = rr => [...rr].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)) || String(b.nomor).localeCompare(String(a.nomor), 'id', { numeric: true }) || a.baris - b.baris);
   const qtyT = { k: 'qty', label: 'Qty', num: true, fmt: v => (num(v) > 0 ? '+' : '') + qf(v), total: true };
-  const sub = 'Dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…" (dibuat dari dashboard). Qty: + masuk, − keluar.';
+  const { dari, sampai } = periode();
+  const sub = `${tgl(dari)} – ${tgl(sampai)} (12 bulan terakhir) · dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…" yang dibuat dari dashboard. Qty: + masuk, − keluar.`;
   if (mode === 'dok') {
     const g = group(rows, r => r.transaction_id, r => ({ ...r, jml: 0, qty: 0, nilai: 0 }), (g, r) => { g.jml++; g.qty += num(r.qty); g.nilai += num(r.nilai); });
     laporan({ judul: 'Transaksi sample per dokumen', sub, mode: opsi, rows: urut(g), klik: r => rincianSample(rows.filter(x => x.transaction_id === r.transaction_id)),
