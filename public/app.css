@@ -566,3 +566,8 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .ak-p b{font-size:15px}.ak-p span{font-size:13.5px;color:var(--ink-2)}.ak-p small{font-size:12px;color:var(--muted)}
 #aksesIsi select{height:38px;padding:0 10px;border:1px solid var(--line);border-radius:9px;font:14px var(--font);color:var(--ink);background:var(--card);width:100%;min-width:220px}
 @media (max-width:700px){.ak-peran{grid-template-columns:1fr}}
+.bars .tr.tumpuk{display:flex;gap:2px;background:transparent;height:10px;border-radius:5px;transform-origin:left;animation:tumbuh .7s cubic-bezier(.2,.7,.2,1) both;animation-delay:var(--d)}
+.bars .tr.tumpuk i{height:100%;border-radius:2px;animation:none;min-width:2px}
+.bars .tr.tumpuk i:first-child{border-radius:5px 2px 2px 5px}.bars .tr.tumpuk i:last-child{border-radius:2px 5px 5px 2px}.bars .tr.tumpuk i:only-child{border-radius:5px}
+.tumpuk-l li{grid-template-columns:26px 1fr}
+@media (prefers-reduced-motion:reduce){.bars .tr.tumpuk{animation:none}}
