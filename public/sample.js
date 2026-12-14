@@ -71,14 +71,14 @@ function tambahBaris() {
   const akunBawaan = pilihAda(m.akun, smSimpanan.get('akun.' + SM.jenis), m.bawaan?.line_items?.[0]?.account?.id, m.bawaan?.account?.id);
   SM.baris.push({ produk: null, akun: akunBawaan, qty: '', satuan: '' });
   gambarBaris();
-  const inp = $$('#smBaris input[data-f=produk]'); if (inp.length) inp[inp.length - 1].focus();
+  const bt = $$('#smBaris [data-produk]'); if (bt.length) bt[bt.length - 1].focus();
 }
 function gambarBaris() {
   const m = SM.master, keluar = SM.jenis === 'out';
   $('#smBaris').innerHTML = SM.baris.map((b, i) => {
     return `<tr data-i="${i}">
       <td class="muted">${i + 1}</td>
-      <td class="sm-produk"><div class="sm-cb"><input data-f="produk" placeholder="Pilih kode barang…" value="${esc(b.produk ? labelProduk(b.produk) : b.cari || '')}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="smPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></td>
+      <td class="sm-produk"><button type="button" class="sm-pilih${b.produk ? '' : ' kosong'}" data-produk="${i}" aria-haspopup="listbox" title="Pilih produk"><span>${esc(b.produk ? labelProduk(b.produk) : 'Pilih kode barang…')}</span>${IKON_CARI}</button></td>
       <td><select data-f="akun" data-cari="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>
       <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
@@ -99,7 +99,6 @@ const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') +
 
 $('#smBaris').addEventListener('input', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
-  if (f === 'produk') { b.produk = null; b.cari = e.target.value; bukaPanel(e.target); return; }
   if (f === 'qty') b.qty = e.target.value;
 });
 $('#smBaris').addEventListener('change', e => {
@@ -113,47 +112,6 @@ $('#smBaris').addEventListener('click', e => {
 });
 $('#smTambah').onclick = () => tambahBaris();
 
-// ---- dropdown produk: klik untuk melihat SEMUA kode barang, ketik untuk menyaring, panah + Enter untuk memilih ----
-const PANEL_MAKS = 300;
-let PANEL = { inp: null, isi: [], aktif: 0 };
-function bukaPanel(inp) {
-  if (!$('#smCari').hidden) $('#smCari').hidden = true;   // hanya satu daftar terbuka
-  const q = inp.value.trim().toLowerCase(), semua = SM.master?.produk || [];
-  const dipilih = SM.baris[+inp.closest('tr').dataset.i]?.produk;
-  const cocok = q && !(dipilih && inp.value === labelProduk(dipilih)) ? semua.filter(p => (p.code + ' ' + p.name).toLowerCase().includes(q)) : semua;
-  PANEL = { inp, isi: cocok.slice(0, PANEL_MAKS), aktif: 0 };
-  const el = $('#smPanel');
-  el.innerHTML = (PANEL.isi.length ? PANEL.isi.map((p, i) => `<li role="option" data-p="${i}"${i === 0 ? ' class="on"' : ''}><b>${esc(p.code || '—')}</b><span>${esc(p.name)}</span></li>`).join('') : '<li class="kosong">Tidak ada produk yang cocok.</li>')
-    + (cocok.length > PANEL_MAKS ? `<li class="kosong">${n0(cocok.length - PANEL_MAKS)} produk lain — ketik untuk menyaring.</li>` : '');
-  const r = inp.getBoundingClientRect(), bawah = innerHeight - r.bottom;
-  Object.assign(el.style, { left: r.left + 'px', width: Math.max(r.width, 360) + 'px', top: (bawah > 260 ? r.bottom + 4 : Math.max(8, r.top - 264)) + 'px' });
-  el.hidden = false; inp.setAttribute('aria-expanded', 'true'); el.scrollTop = 0;
-}
-function tutupPanel() { $('#smPanel').hidden = true; if (PANEL.inp) PANEL.inp.setAttribute('aria-expanded', 'false'); PANEL.inp = null; }
-function pilihPanel(i) {
-  const p = PANEL.isi[i], inp = PANEL.inp; if (!p || !inp) return;
-  const b = SM.baris[+inp.closest('tr').dataset.i]; tutupPanel(); pasangProduk(b, p);
-}
-function sorotPanel(i) {
-  const li = $$('#smPanel li[data-p]'); if (!li.length) return;
-  PANEL.aktif = (i + li.length) % li.length; li.forEach((x, k) => x.classList.toggle('on', k === PANEL.aktif)); li[PANEL.aktif].scrollIntoView({ block: 'nearest' });
-}
-$('#smBaris').addEventListener('focusin', e => { if (e.target.dataset.f === 'produk') { e.target.select(); bukaPanel(e.target); } });
-$('#smBaris').addEventListener('click', e => { const cb = e.target.closest('.sm-cb'); if (cb) { const inp = cb.querySelector('input'); if (PANEL.inp !== inp) { inp.focus(); bukaPanel(inp); } } });
-$('#smBaris').addEventListener('keydown', e => {
-  if (e.target.dataset.f !== 'produk') return;
-  if ($('#smPanel').hidden && e.key === 'ArrowDown') { bukaPanel(e.target); e.preventDefault(); return; }
-  if ($('#smPanel').hidden) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sorotPanel(PANEL.aktif + (e.key === 'ArrowDown' ? 1 : -1)); }
-  else if (e.key === 'Enter') { e.preventDefault(); pilihPanel(PANEL.aktif); }
-  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); tutupPanel(); }
-  else if (e.key === 'Tab') tutupPanel();
-});
-$('#smPanel').addEventListener('mousedown', e => { const li = e.target.closest('li[data-p]'); if (li) { e.preventDefault(); pilihPanel(+li.dataset.p); } });
-$('#dlgSample').addEventListener('mousedown', e => { if (!$('#smPanel').hidden && !e.target.closest('#smPanel') && !e.target.closest('.sm-cb')) tutupPanel(); });
-$('#dlgSample').addEventListener('cancel', e => { if (!$('#smPanel').hidden) { e.preventDefault(); tutupPanel(); } });
-$('#dlgSample').addEventListener('close', tutupPanel);
-$('.sm-isi').addEventListener('scroll', () => { if (PANEL.inp) bukaPanel(PANEL.inp); });
 function pasangProduk(b, p) {
   delete b.hargaAsli; b.produk = p; b.cari = ''; b.satuan = p.units[0]?.id || '';
   if (!b.akun && p.persediaan && SM.master.akun.some(a => a.id === p.persediaan)) b.akun = p.persediaan;
@@ -221,7 +179,7 @@ $('#dBody').addEventListener('click', e => { const b = e.target.closest('[data-s
 
 // ---- pencari untuk gudang, departemen, proyek & akun (seperti pemilih di Zahir): ketik untuk menyaring, ⟳ muat ulang dari Zahir ----
 const JENIS_CARI = { gudang: { ep: 'gudang', kosong: '— pilih gudang —', judul: 'Gudang' }, dept: { ep: 'departemen', kosong: '— tanpa departemen —', judul: 'Departemen' },
-  proyek: { ep: 'proyek', kosong: '— tanpa proyek —', judul: 'Proyek' }, akun: { ep: 'akun', kosong: '— pilih akun —', judul: 'Akun' } };
+  proyek: { ep: 'proyek', kosong: '— tanpa proyek —', judul: 'Proyek' }, akun: { ep: 'akun', kosong: '— pilih akun —', judul: 'Akun' }, produk: { ep: 'produk', kosong: '', judul: 'Produk' } };
 const IKON_CARI = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
 function hiasPilih(root = $('#dlgSample')) {
   root.querySelectorAll('select[data-cari]').forEach(sel => {
@@ -235,29 +193,45 @@ function hiasPilih(root = $('#dlgSample')) {
   });
 }
 function labelPilih(sel, btn) { const o = sel.selectedOptions[0]; btn.querySelector('span').textContent = o ? o.textContent : '—'; btn.classList.toggle('kosong', !sel.value); btn.disabled = sel.disabled; btn.title = (JENIS_CARI[sel.dataset.cari]?.judul || '') + ': ' + (o ? o.textContent : ''); }
-let CARI = { sel: null, btn: null, isi: [], aktif: 0 };
+// CARI: { btn, jenis, nilai, sumber() → [{ v, kode, nama, aktif }], pilih(v), ri (baris, untuk akun/produk) }
+let CARI = { btn: null, isi: [], aktif: 0 };
+const MAKS_CARI = 300;
 function bukaCari(sel, btn) {
-  if (typeof tutupPanel === 'function' && !$('#smPanel').hidden) tutupPanel();   // hanya satu daftar terbuka
-  CARI = { sel, btn, isi: [], aktif: 0 }; const q = $('#scQ'); q.value = ''; gambarCari();
-  const p = $('#smCari'), r = btn.getBoundingClientRect(), bawah = innerHeight - r.bottom, tinggi = 360;
-  Object.assign(p.style, { left: Math.min(r.left, innerWidth - Math.max(r.width, 420) - 8) + 'px', width: Math.max(r.width, 420) + 'px', top: (bawah > tinggi + 8 ? r.bottom + 4 : Math.max(8, r.top - tinggi - 4)) + 'px' });
+  const j = sel.dataset.cari;
+  bukaCariUmum({ btn, jenis: j, nilai: sel.value, ri: btn.closest('tr')?.dataset.i,
+    sumber: () => { const peta = new Map(((SM.master && SM.master[j]) || []).map(x => [String(x.id), x]));
+      // pilihan yang ada di select (sudah disaring server, mis. proyek salesman) + kode/nama/status dari master
+      return [...sel.options].map(o => { const x = peta.get(o.value); return { v: o.value, kode: x ? x.code : '', nama: x ? x.name : o.textContent, aktif: x ? x.aktif !== false : true }; }); },
+    pilih: v => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); } });
+}
+function bukaCariProduk(btn) {
+  const b = SM.baris[+btn.dataset.produk]; if (!b) return;
+  bukaCariUmum({ btn, jenis: 'produk', nilai: b.produk ? b.produk.id : '', ri: btn.dataset.produk,
+    sumber: () => ((SM.master && SM.master.produk) || []).map(x => ({ v: x.id, kode: x.code, nama: x.name, aktif: x.aktif !== false })),
+    pilih: v => { const x = (SM.master.produk || []).find(q => q.id === v); if (x) pasangProduk(b, x); } });
+}
+$('#smBaris').addEventListener('click', e => { const bt = e.target.closest('[data-produk]'); if (bt) bukaCariProduk(bt); });
+function bukaCariUmum(c) {
+  CARI = { ...c, isi: [], aktif: 0 }; const q = $('#scQ'); q.value = ''; q.placeholder = 'Cari kode / nama ' + (JENIS_CARI[c.jenis]?.judul || '').toLowerCase() + '…';
+  gambarCari();
+  const p = $('#smCari'), r = c.btn.getBoundingClientRect(), bawah = innerHeight - r.bottom, tinggi = 360, lebar = Math.max(r.width, 460);
+  Object.assign(p.style, { left: Math.max(8, Math.min(r.left, innerWidth - lebar - 8)) + 'px', width: lebar + 'px', top: (bawah > tinggi + 8 ? r.bottom + 4 : Math.max(8, r.top - tinggi - 4)) + 'px' });
   p.hidden = false; q.focus();
 }
-function tutupCari() { $('#smCari').hidden = true; if (CARI.btn) CARI.btn.focus(); CARI = { sel: null, btn: null, isi: [], aktif: 0 }; }
+function tutupCari() { $('#smCari').hidden = true; if (CARI.btn && CARI.btn.isConnected) CARI.btn.focus(); CARI = { btn: null, isi: [], aktif: 0 }; }
 function gambarCari() {
-  const { sel } = CARI; if (!sel) return;
-  const j = sel.dataset.cari, daftar = (SM.master && SM.master[j]) || [], peta = new Map(daftar.map(x => [String(x.id), x]));
+  if (!CARI.sumber) return;
   const q = $('#scQ').value.trim().toLowerCase();
-  // isi = pilihan yang ada di select (sudah disaring server, mis. proyek salesman) + data kode/nama/status dari master
-  CARI.isi = [...sel.options].map(o => { const x = peta.get(o.value); return { v: o.value, kode: x ? x.code : '', nama: x ? x.name : o.textContent, aktif: x ? x.aktif !== false : true }; })
-    .filter(x => !q || (x.kode + ' ' + x.nama).toLowerCase().includes(q) || !x.v && !q);
-  CARI.aktif = Math.max(0, CARI.isi.findIndex(x => x.v === sel.value));
-  $('#scDaftar').innerHTML = CARI.isi.length ? CARI.isi.map((x, i) => `<li role="option" data-i="${i}"${i === CARI.aktif ? ' class="on"' : ''}${x.v === sel.value ? ' aria-selected="true"' : ''}>`
+  const cocok = CARI.sumber().filter(x => !q ? true : x.v && (x.kode + ' ' + x.nama).toLowerCase().includes(q));
+  CARI.isi = cocok.slice(0, MAKS_CARI);
+  CARI.aktif = Math.max(0, CARI.isi.findIndex(x => x.v === CARI.nilai));
+  $('#scDaftar').innerHTML = (CARI.isi.length ? CARI.isi.map((x, i) => `<li role="option" data-i="${i}"${i === CARI.aktif ? ' class="on"' : ''}${x.v && x.v === CARI.nilai ? ' aria-selected="true"' : ''}>`
     + (x.v ? `<b>${esc(x.kode || '—')}</b><span>${esc(x.nama)}</span><i class="sc-st${x.aktif ? '' : ' mati'}">${x.aktif ? 'Aktif' : 'Nonaktif'}</i>` : `<span class="muted">${esc(x.nama)}</span>`) + '</li>').join('')
-    : '<li class="kosong">Tidak ada yang cocok.</li>';
+    : '<li class="kosong">Tidak ada yang cocok.</li>')
+    + (cocok.length > MAKS_CARI ? `<li class="kosong">${n0(cocok.length - MAKS_CARI)} lainnya — ketik untuk menyaring.</li>` : '');
   const on = $('#scDaftar li.on'); if (on) on.scrollIntoView({ block: 'nearest' });
 }
-function pilihCari(i) { const x = CARI.isi[i], sel = CARI.sel; if (!x || !sel) return; sel.value = x.v; sel.dispatchEvent(new Event('change', { bubbles: true })); tutupCari(); }
+function pilihCari(i) { const x = CARI.isi[i], f = CARI.pilih; if (!x || !f) return; tutupCari(); f(x.v); }
 $('#scQ').addEventListener('input', gambarCari);
 $('#scQ').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = CARI.isi.length; if (!n) return; CARI.aktif = (CARI.aktif + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; $$('#scDaftar li[data-i]').forEach((li, k) => li.classList.toggle('on', k === CARI.aktif)); $('#scDaftar li.on')?.scrollIntoView({ block: 'nearest' }); }
@@ -267,13 +241,22 @@ $('#scQ').addEventListener('keydown', e => {
 $('#scDaftar').addEventListener('mousedown', e => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); pilihCari(+li.dataset.i); } });
 // ⟳ muat ulang daftar jenis ini dari Zahir, pilihan yang sudah dipilih tetap
 $('#scSegar').onclick = async () => {
-  const { sel } = CARI; if (!sel) return; const j = sel.dataset.cari, b = $('#scSegar'); b.disabled = true; b.classList.add('putar');
+  const j = CARI.jenis; if (!j) return; const b = $('#scSegar'), ri = CARI.ri; b.disabled = true; b.classList.add('putar');
   try {
-    SM.master[j] = (await api('/master/' + JENIS_CARI[j].ep)).results || [];
-    if (j === 'akun') { gambarBaris(); }
-    else { const v = sel.value, terbatas = j === 'proyek' && IZIN.terbatas; sel.innerHTML = opsi(SM.master[j], SM.master[j].some(x => x.id === v) ? v : (terbatas ? SM.master[j][0]?.id : ''), terbatas ? null : JENIS_CARI[j].kosong); hiasPilih(); }
-    CARI.sel = j === 'akun' ? $(`#smBaris tr[data-i="${CARI.btn?.closest('tr')?.dataset.i}"] select[data-cari]`) || CARI.sel : sel;
-    CARI.btn = CARI.sel.nextElementSibling; gambarCari(); toast(JENIS_CARI[j].judul + ': ' + n0(SM.master[j].length) + ' data dari Zahir');
+    let daftar = (await api('/master/' + JENIS_CARI[j].ep)).results || [];
+    if (j === 'produk') daftar = daftar.sort((a, c) => String(a.code || a.name).localeCompare(String(c.code || c.name), 'id', { numeric: true }));
+    SM.master[j] = daftar;
+    if (j === 'akun' || j === 'produk') {
+      gambarBaris();
+      const tr = $(`#smBaris tr[data-i="${ri}"]`);
+      if (j === 'akun') { const sel = tr && tr.querySelector('select[data-cari]'); if (sel) bukaCari(sel, sel.nextElementSibling); }
+      else { const bt = tr && tr.querySelector('[data-produk]'); if (bt) bukaCariProduk(bt); }
+    } else {
+      const sel = { gudang: $('#smGudang'), dept: $('#smDept'), proyek: $('#smProyek') }[j], v = sel.value, terbatas = j === 'proyek' && IZIN.terbatas;
+      sel.innerHTML = opsi(daftar, daftar.some(x => x.id === v) ? v : (terbatas ? daftar[0]?.id : ''), terbatas ? null : JENIS_CARI[j].kosong); hiasPilih();
+      bukaCari(sel, sel.nextElementSibling);
+    }
+    toast(JENIS_CARI[j].judul + ': ' + n0(daftar.length) + ' data dari Zahir');
   } catch (e) { toast('Gagal memuat ulang: ' + e.message); }
   finally { b.disabled = false; b.classList.remove('putar'); $('#scQ').focus(); }
 };
