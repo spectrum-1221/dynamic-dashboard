@@ -29,7 +29,7 @@ async function api(url, opt = {}) {
 
 /* ================= LOGIN ================= */
 let VER = {};
-fetch('/version').then(r => r.json()).then(v => { VER = v; $('#ver').textContent = v.version; if (v.paket) { $('#loginQuit').classList.remove('hide'); $('#btnQuit').classList.remove('hide'); } }).catch(() => {});
+fetch('/version').then(r => r.json()).then(v => { VER = v; $('#ver').textContent = v.version; $('#verApp').textContent = v.version; if (v.paket) { $('#loginQuit').classList.remove('hide'); $('#btnQuit').classList.remove('hide'); } }).catch(() => {});
 // Lokasi server & akses jaringan — hanya tampil bila halaman dibuka di komputer server itu sendiri
 async function muatSetelan() {
   try {
@@ -78,13 +78,17 @@ $('#fLogin').addEventListener('submit', async e => {
 });
 function keluar(pesan) { S.del('sess'); S.del('co'); CACHE.clear(); LALU = null; DATA = null; IZIN = null; AK = null; AK_UBAH = false; st = { sesi: '', server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
 $('#btnLogout').onclick = () => keluar(); $('#btnLogoutCo').onclick = () => keluar(); $('#btnBatalCo').onclick = () => { location.hash = '#/' + (TERAKHIR || 'penawaran'); };
-$('#btnSide').onclick = () => { $('#app').classList.toggle('mini'); L.set('mini', $('#app').classList.contains('mini') ? '1' : ''); };
-if (L.get('mini')) $('#app').classList.add('mini');
+// menu profil (kanan atas): akun, perusahaan, Tim & Akses, Pengaturan, Keluar, versi
+function profil(buka) { const m = $('#profilMenu'), b = $('#btnProfil'); buka = buka ?? m.classList.contains('hide'); m.classList.toggle('hide', !buka); b.setAttribute('aria-expanded', String(buka)); }
+$('#btnProfil').onclick = e => { e.stopPropagation(); profil(); };
+$('#profilMenu').addEventListener('click', e => { if (e.target.closest('a,button')) profil(false); });
+document.addEventListener('click', e => { if (!e.target.closest('#profilMenu') && !e.target.closest('#btnProfil')) profil(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#profilMenu').classList.contains('hide')) { profil(false); $('#btnProfil').focus(); } });
 
 function masuk() {
   $('#login').classList.add('hide');
   const nm = `${st.me?.first_name || ''} ${st.me?.last_name || ''}`.trim() || st.me?.name || st.me?.username || st.me?.email || '';
-  $('#whoName').textContent = nm || '—'; $('#sName').textContent = nm; $('#sEmail').textContent = st.me?.email || '';
+  $('#whoName').textContent = nm || '—'; $('#whoEmail').textContent = st.me?.email && st.me.email !== nm ? st.me.email : ''; $('#sName').textContent = nm; $('#sEmail').textContent = st.me?.email || '';
   $('#avatar').textContent = (nm.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('') || '?').toUpperCase();
   tampilCo();
 }
