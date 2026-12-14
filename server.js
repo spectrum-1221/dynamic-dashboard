@@ -409,6 +409,17 @@ async function lapHalaman(a, jenis, d1, d2, { segar = false } = {}) {
   return out;
 }
 const LAP_STAT = { dariMemo: 0 };
+// daftar dokumen satu laporan "saringUlang" (seluruh periode, disaring di sini) + rinciannya
+async function ambilSaring(a, jenis, d1, d2, { segar = false, cepat = false } = {}) {
+  const L = LAP.LAPORAN[jenis];
+  let mentah = LAP.saringPeriode([{ dari: d1, sampai: d2, catatan: await lapHalaman(a, jenis, d1, d2, { segar }) }]), rinci = null;
+  if (L.saringDok) mentah = mentah.filter(L.saringDok);
+  if (L.rincianPerDokumen) {
+    rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(L.ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, luar: SIMPAN_RINCI, paralel: PARALEL_RINCI, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
+    mentah = rinci.catatan;
+  }
+  return { mentah, rinci };
+}
 app.get('/laporan/:jenis', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
   const jenis = req.params.jenis; if (!LAP.LAPORAN[jenis]) return res.status(404).json({ error: 'Laporan tidak dikenal' });
@@ -419,6 +430,21 @@ app.get('/laporan/:jenis', async (req, res) => {
   // cepat=1: hanya daftar dokumen (rincian yang sudah tersimpan tetap dipakai; sisanya ditandai qty belum termuat). segar=1: lewati simpanan daftar.
   const cepat = req.query.cepat === '1', segar = req.query.segar === '1', t0 = Date.now(); let tDaftar = 0, tRincian = 0;
   try {
+    if (jenis === 'sample') {
+      // tiga sumber: penyesuaian (Sample In & Sample Out lama), pindah gudang (Sample Out), pemakaian. Sumber tambahan yang gagal tidak menggagalkan semuanya.
+      let mentah = [], belum = new Set(), info = null; const peringatan = [];
+      for (const [sub, tag] of [['sample', 'adj'], ['sampleTf', 'tf'], ['samplePakai', 'pakai']]) {
+        try {
+          const h = await ambilSaring(a, sub, d1, d2, { segar, cepat });
+          mentah.push(...h.mentah.map(d => ({ ...d, _sumber: tag })));
+          if (h.rinci) { h.rinci.belum.forEach(n => belum.add(n)); info = info ? { ...info, terambil: (info.terambil || 0) + (h.rinci.info.terambil || 0), kurang: (info.kurang || 0) + (h.rinci.info.kurang || 0) } : h.rinci.info; }
+        } catch (e) { if (tag === 'adj') throw e; peringatan.push(e.message); console.warn('[sample] ' + sub + ':', e.message); }
+      }
+      tDaftar = Date.now() - t0;
+      const rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
+      for (const r of rows) if (belum.has(r.nomor)) r.qty_belum = true;
+      return kirimJson(req, res, { waktu: { total: Date.now() - t0, daftar: tDaftar, rincian: tRincian }, rows, peta: {}, peringatan: peringatan.length ? peringatan : undefined, mentah: izin.salesman ? undefined : mentah.length, rincian: info && !izin.salesman ? info : undefined });
+    }
     // daftar per bulan; laporan yang filter tanggalnya tidak pasti (penawaran, sample) diambil SEKALI untuk seluruh periode lalu disaring di sini
     const potong = LAP.LAPORAN[jenis].saringUlang ? [[d1, d2]] : bulanan(d1, d2);
     const bagian = []; for (const [x, y] of potong) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y, { segar }) });
@@ -428,11 +454,6 @@ app.get('/laporan/:jenis', async (req, res) => {
     if (LAP.LAPORAN[jenis].rincianPerDokumen) {
       rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, luar: SIMPAN_RINCI, paralel: PARALEL_RINCI, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
       mentah = rinci.catatan; tRincian = Date.now() - t0 - tDaftar;
-    }
-    if (jenis === 'sample') {
-      const rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
-      if (rinci) for (const r of rows) if (rinci.belum.has(r.nomor)) r.qty_belum = true;
-      return kirimJson(req, res, { waktu: { total: Date.now() - t0, daftar: tDaftar, rincian: tRincian }, rows, peta: {}, mentah: izin.salesman ? undefined : mentah.length, rincian: rinci && !izin.salesman ? rinci.info : undefined });
     }
     const peta = {}; const baris = rinci ? LAP.seragamDokumen(mentah, peta) : LAP.seragam(mentah.flatMap(r => LAP.pecah(r)), peta);
     const rows = AKSES.saringBaris(jenis === 'pindah' ? LAP.perBaris(baris) : LAP.perDokumen(baris), izin);
@@ -500,10 +521,18 @@ app.get('/master/:jenis', async (req, res) => {
 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIMPAN_SAMPLE = new Map();   // kunci idempoten → hasil, supaya klik ganda / kirim ulang tidak membuat dua dokumen
-function payloadSample(b) {
+// sumber dokumen Zahir: adj = Inventory Adjustment (Sample In; Sample Out lama), tf = Inventory Transfer / Pindah Gudang (Sample Out),
+// pakai = Inventory Consumption / Pemakaian Barang. Bentuk tf & pakai mengikuti form web Zahir (BELUM diuji ke server Zahir asli).
+const SUMBER_S = { adj: '/api/v2/inventory_adjustments', tf: '/api/v2/inventory_transfers', pakai: '/api/v2/inventory_consumptions' };
+const SUMBER_JENIS = { in: 'adj', out: 'tf', pakai: 'pakai' };
+const AWAL_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' };
+const DESK_SAMPLE_X = /^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i;
+function payloadSample(b, sumber = SUMBER_JENIS[b.jenis]) {
   const salah = m => { throw Object.assign(new Error(m), { status: 400 }); };
   const id = (v, apa, wajib = true) => { v = String(v || '').trim(); if (!v) { if (wajib) salah(apa + ' wajib dipilih'); return null; } if (!UUID.test(v)) salah(apa + ' tidak valid'); return { id: v }; };
-  if (!['in', 'out'].includes(b.jenis)) salah('Jenis harus Sample In atau Sample Out');
+  if (!['in', 'out', 'pakai'].includes(b.jenis)) salah('Jenis harus Sample In, Sample Out, atau Sample Pemakaian');
+  if (sumber === 'adj' && b.jenis === 'pakai' || sumber === 'tf' && b.jenis !== 'out' || sumber === 'pakai' && b.jenis !== 'pakai' || !SUMBER_S[sumber]) salah('Jenis tidak cocok dengan dokumen');
+  if (sumber !== 'adj') return payloadSampleLain(b, sumber, salah, id);
   if (!TGL.test(String(b.tanggal || ''))) salah('Tanggal tidak valid');
   const baris = Array.isArray(b.baris) ? b.baris : []; if (!baris.length) salah('Isi minimal satu barang'); if (baris.length > 200) salah('Terlalu banyak baris (maks. 200)');
   const tanda = b.jenis === 'in' ? 1 : -1;
@@ -516,7 +545,7 @@ function payloadSample(b) {
     return o;
   });
   // deskripsi SELALU diawali "Sample In" / "Sample Out": penanda dokumen buatan dashboard untuk menu Riwayat Sample
-  const awal = b.jenis === 'in' ? 'Sample In' : 'Sample Out', tambahan = String(b.deskripsi || '').trim().replace(/^sample\s*(in|out)\b[\s,.:;-]*/i, '').slice(0, 220);
+  const awal = AWAL_S[b.jenis], tambahan = String(b.deskripsi || '').trim().replace(DESK_SAMPLE_X, '').slice(0, 220);
   const p = { date: b.tanggal, description: awal + (tambahan ? ', ' + tambahan : ''), warehouse: gudang, line_items };
   const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
   if (departemen) p.department = departemen; if (proyek) p.project = proyek;
@@ -525,36 +554,63 @@ function payloadSample(b) {
   line_items.forEach((o, i) => { const lid = String(baris[i].id || ''); if (UUID.test(lid)) o.id = lid; });
   return p;
 }
+// Sample Out (pindah gudang: dari gudang → ke gudang) dan Sample Pemakaian (inventory consumption): qty selalu positif, tanpa akun & harga
+function payloadSampleLain(b, sumber, salah, id) {
+  if (!TGL.test(String(b.tanggal || ''))) salah('Tanggal tidak valid');
+  const baris = Array.isArray(b.baris) ? b.baris : []; if (!baris.length) salah('Isi minimal satu barang'); if (baris.length > 200) salah('Terlalu banyak baris (maks. 200)');
+  const tf = sumber === 'tf', gudang = id(b.gudang, tf ? 'Gudang asal' : 'Gudang'), ke = tf ? id(b.keGudang, 'Gudang tujuan') : null;
+  if (tf && ke.id === gudang.id) salah('Gudang asal dan gudang tujuan tidak boleh sama');
+  const departemen = id(b.departemen, 'Departemen', false), proyek = id(b.proyek, 'Proyek', false);
+  const line_items = baris.map((x, i) => {
+    const qty = Math.abs(Number(x.qty)); if (!Number.isFinite(qty) || qty <= 0) salah(`Baris ${i + 1}: jumlah harus lebih dari 0`);
+    const o = { line_number: i + 1, product: id(x.produk, `Baris ${i + 1}: produk`), unit: id(x.satuan, `Baris ${i + 1}: satuan`), quantity: qty };
+    if (tf) Object.assign(o, { origin_warehouse: gudang, destination_warehouse: ke, unit_price: 0 }); else { o.warehouse = gudang; if (departemen) o.department = departemen; }
+    if (proyek) o.project = proyek;
+    const lid = String(x.id || ''); if (UUID.test(lid)) o.id = lid;
+    return o;
+  });
+  const tambahan = String(b.deskripsi || '').trim().replace(DESK_SAMPLE_X, '').slice(0, 220);
+  const p = { date: b.tanggal, description: AWAL_S[b.jenis] + (tambahan ? ', ' + tambahan : ''), line_items, status: 'draft' };
+  if (tf) Object.assign(p, { origin_warehouse: gudang, destination_warehouse: ke }); else p.warehouse = gudang;
+  const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
+  if (departemen) p.department = departemen; if (proyek) p.project = proyek;
+  return p;
+}
 // ---- ubah dokumen sample yang sudah dibuat dari dashboard ----
-const DESK_SAMPLE_S = /^\s*sample\s*(in|out)\b/i;
+const DESK_SAMPLE_S = /^\s*sample\s*(in|out|pemakaian)\b/i;
 const statusDok = d => String(d?.status?.name || d?.status || '');
-async function ambilDokSample(a, izin, id) {
+async function ambilDokSample(a, izin, id, sumber = 'adj') {
   if (!UUID.test(String(id || ''))) throw Object.assign(new Error('Id dokumen tidak valid'), { status: 400 });
-  const r = await zfetch(a.url('/api/v2/inventory_adjustments/' + encodeURIComponent(id)), a.headers);
+  if (!SUMBER_S[sumber]) throw Object.assign(new Error('Jenis dokumen tidak dikenal'), { status: 400 });
+  const r = await zfetch(a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(id)), a.headers);
   if (r.status >= 300) throw Object.assign(new Error(`Dokumen tidak bisa diambil dari Zahir (HTTP ${r.status}): ${pesanZ(r.json) || ''}`.trim()), { status: r.status === 404 ? 404 : 502 });
   const d = r.json?.data && !r.json.id ? r.json.data : r.json;
-  if (!d || !DESK_SAMPLE_S.test(String(d.description || ''))) throw Object.assign(new Error('Hanya dokumen Sample In / Sample Out yang dibuat dari dashboard yang bisa diubah di sini'), { status: 403 });
+  if (!d || !DESK_SAMPLE_S.test(String(d.description || ''))) throw Object.assign(new Error('Hanya dokumen sample yang dibuat dari dashboard yang bisa diubah di sini'), { status: 403 });
+  d._sumber = sumber;
   if (izin.salesman) { const boleh = new Set(izin.salesman.map(String)); if (!boleh.has(String(d.project?.id || '')) && !boleh.has(String(d.project?.name || ''))) throw Object.assign(new Error('Dokumen ini bukan milik proyek Anda'), { status: 403 }); }
   return d;
 }
 const ringkasDokSample = d => ({
-  id: d.id, nomor: d.number || '', tanggal: String(d.date || '').slice(0, 10), status: statusDok(d), deskripsi: d.description || '',
-  jenis: (d.line_items || []).some(x => x && Number(x.quantity) < 0) ? 'out' : 'in',
-  gudang: d.warehouse?.id || '', departemen: d.department?.id || '', proyek: d.project?.id || '',
+  id: d.id, sumber: d._sumber || 'adj', nomor: d.number || '', tanggal: String(d.date || '').slice(0, 10), status: statusDok(d), deskripsi: d.description || '',
+  jenis: d._sumber === 'tf' ? 'out' : d._sumber === 'pakai' ? 'pakai' : (d.line_items || []).some(x => x && Number(x.quantity) < 0) ? 'out' : 'in',
+  gudang: (d._sumber === 'tf' ? d.origin_warehouse?.id || d.line_items?.[0]?.origin_warehouse?.id : d.warehouse?.id) || '',
+  keGudang: d._sumber === 'tf' ? d.destination_warehouse?.id || d.line_items?.[0]?.destination_warehouse?.id || '' : '',
+  keGudangNama: d._sumber === 'tf' ? d.destination_warehouse?.name || d.line_items?.[0]?.destination_warehouse?.name || '' : '',
+  departemen: d.department?.id || '', proyek: d.project?.id || '',
   baris: (d.line_items || []).filter(Boolean).map(x => ({ id: x.id || '', produk: { id: x.product?.id || '', code: x.product?.code || '', name: x.product?.name || '' }, akun: x.account?.id || '',
     satuan: x.unit?.id || '', satuanNama: x.unit?.name || x.unit?.code || '', qty: Math.abs(Number(x.quantity) || 0), harga: x.unit_cost ?? '' })),
 });
 app.get('/sample/:id', async (req, res) => {
   const ok = await wajibSample(req, res, 'edit'); if (!ok) return;
-  try { res.json(ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id))); } catch (e) { balasGalat(res, e); }
+  try { res.json(ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id, String(req.query.sumber || 'adj')))); } catch (e) { balasGalat(res, e); }
 });
 app.put('/sample/:id', async (req, res) => {
   const ok = await wajibSample(req, res, 'edit'); if (!ok) return; const { a, izin } = ok;
   try {
-    const lama = await ambilDokSample(a, izin, req.params.id), b = req.body || {}, payload = payloadSample(b);
+    const b = req.body || {}, sumber = String(b.sumber || 'adj'), lama = await ambilDokSample(a, izin, req.params.id, sumber), payload = payloadSample(b, sumber);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Koreksi';   // Zahir mewajibkan alasan saat dokumen diubah
-    const url = a.url('/api/v2/inventory_adjustments/' + encodeURIComponent(lama.id));
+    const url = a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(lama.id));
     let r = await zfetch(url, a.headers, 'PUT', payload);
     if (r.status === 405) r = await zfetch(url, a.headers, 'PATCH', payload);
     const doc = r.json?.data && !r.json.id ? r.json.data : r.json;
@@ -575,10 +631,11 @@ app.post('/sample', async (req, res) => {
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     const kunci = idOf(a.owner, String(b.kunci || '').slice(0, 64));
     if (b.kunci && SIMPAN_SAMPLE.has(kunci)) return res.json({ ...SIMPAN_SAMPLE.get(kunci), ulang: true });
-    // endpoint simpan: /api/v2/inventory_adjustments; bila server Zahir tidak mengenalnya, coba endpoint "defaults"
+    // endpoint simpan menurut jenis; khusus penyesuaian: bila server Zahir tidak mengenalnya, coba endpoint "defaults"
     // (hanya bila rute tidak ada: 405, atau 404 tanpa rincian "record not found" — 404 dengan rincian berarti data rujukan tidak ditemukan)
-    let ep = '/api/v2/inventory_adjustments', r = await zfetch(a.url(ep), a.headers, 'POST', payload);
-    if (r.status === 405 || (r.status === 404 && !r.json?.error?.detail)) {
+    const sumber = SUMBER_JENIS[b.jenis];
+    let ep = SUMBER_S[sumber], r = await zfetch(a.url(ep), a.headers, 'POST', payload);
+    if (sumber === 'adj' && (r.status === 405 || (r.status === 404 && !r.json?.error?.detail))) {
       const r2 = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers, 'POST', payload);
       if (r2.status !== 404 && r2.status !== 405) { r = r2; ep = '/api/v2/defaults/inventory_adjustments'; }
     }
@@ -587,8 +644,8 @@ app.post('/sample', async (req, res) => {
       console.warn(`[sample] gagal (${ep}, HTTP ${r.status}) oleh ${izin.email || a.user || '-'}:`, JSON.stringify(r.json).slice(0, 500));
       return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak (HTTP ${r.status}): ${pesanZ(r.json) || (doc && !doc.id ? 'dokumen tidak dibuat' : 'tanpa pesan')}`, detail: r.json?.error?.detail || undefined });
     }
-    const hasil = { id: doc.id, nomor: doc.number || '', status: statusDok(doc), tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
-    console.log(`[sample] ${b.jenis === 'in' ? 'Sample In' : 'Sample Out'} ${hasil.nomor} dibuat oleh ${izin.email || a.user || '-'}`);
+    const hasil = { id: doc.id, sumber, nomor: doc.number || '', status: statusDok(doc), tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
+    console.log(`[sample] ${AWAL_S[b.jenis]} ${hasil.nomor} dibuat oleh ${izin.email || a.user || '-'}`);
     if (b.kunci) { SIMPAN_SAMPLE.set(kunci, hasil); if (SIMPAN_SAMPLE.size > 500) SIMPAN_SAMPLE.delete(SIMPAN_SAMPLE.keys().next().value); }
     res.json(hasil);
   } catch (e) { balasGalat(res, e); }

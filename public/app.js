@@ -744,7 +744,7 @@ const PAGES = {
   pelanggan: { judul: 'Top 15 Pelanggan per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgPelanggan },
   barang: { judul: 'Top 15 Barang per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, satuan: true, render: pgBarang },
   diminta: { judul: 'Top 15 Barang Diminta (Pindah Gudang)', cq: 'lap:pindah', gudang: true, render: pgTransfer },
-  sample: { judul: 'Sample In / Sample Out', cq: 'lap:sample', tanpaFilter: true, render: pgSample },
+  sample: { judul: 'Sample In / Out / Pemakaian', cq: 'lap:sample', tanpaFilter: true, render: pgSample },
 };
 const bolehMenu = n => !!IZIN && IZIN.menu.includes(n);
 let HAL = null, DATA = null, VIEW = {};
@@ -1144,15 +1144,16 @@ function pgTransfer(all) {
   }
 }
 // Sample In / Sample Out (dokumen Inventory Adjustment yang dibuat dari dashboard)
-const JENIS_S = { in: 'Sample In', out: 'Sample Out' };
+const JENIS_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' };
 // status dokumen Zahir → label Indonesia
 const STATUS_S = s => { const k = String(s || '').toLowerCase(); return !k ? '—' : /draft/.test(k) ? 'Draft' : /await|wait|pending|menunggu/.test(k) ? 'Menunggu persetujuan' : /approv|setuju/.test(k) ? 'Disetujui' : /reject|tolak/.test(k) ? 'Ditolak' : /void|batal/.test(k) ? 'Batal' : s; };
 const badgeStatusS = s => { const t = STATUS_S(s); return `<span class="st sm-st ${t === 'Draft' ? 'st-draft' : t === 'Disetujui' ? 'st-approved' : t === 'Ditolak' || t === 'Batal' ? 'st-rejected' : t === '—' ? '' : 'st-tunggu'}">${esc(t)}</span>`; };
-const kolEditS = () => IZIN && IZIN.sampleEdit ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" title="Ubah transaksi ini">Edit</button>` }] : [];
-const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : 'rejected'}">${JENIS_S[j] || j}</span>`;
+const kolEditS = () => IZIN && IZIN.sampleEdit ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" data-sm-sumber="${esc(r.sumber || 'adj')}" title="Ubah transaksi ini">Edit</button>` }] : [];
+const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : j === 'pakai' ? 'tunggu' : 'rejected'}">${JENIS_S[j] || j}</span>`;
+const gudangS = r => r.ke_gudang ? `${r.nama_gudang || '—'} → ${r.ke_gudang}` : r.nama_gudang || '';
 // menu Sample: kartu aksi Sample In / Sample Out + daftar transaksinya (tanpa kartu KPI & grafik)
 const qtyHtml = v => { const n = num(v); return `<b class="qty-${n < 0 ? 'out' : 'in'}">${n > 0 ? '+' : n < 0 ? '−' : ''}${esc(qf(Math.abs(n)))}</b>`; };
-const deskTambahan = t => String(t || '').replace(/^\s*sample\s*(in|out)\b[\s,.:;-]*/i, '') || '—';
+const deskTambahan = t => String(t || '').replace(/^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i, '') || '—';
 function pgSample(all) {
   $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
   const fj = VIEW.sampleJ || 'semua', rows = fj === 'semua' ? all : all.filter(r => r.jenis === fj);   // tanpa filter atas: semua transaksi 12 bulan terakhir
@@ -1162,26 +1163,26 @@ function pgSample(all) {
   const nDok = j => new Set(all.filter(r => j === 'semua' || r.jenis === j).map(r => r.transaction_id)).size;
   const { dari, sampai } = periode();
   const chip = (v, t) => `<button type="button" class="sm-chip${fj === v ? ' on' : ''}${v !== 'semua' ? ' ' + v : ''}" data-sj="${v}">${t}<span>${n0(nDok(v))}</span></button>`;
-  const sub = `<span class="sm-chips">${chip('semua', 'Semua')}${chip('in', 'Sample In')}${chip('out', 'Sample Out')}</span><span class="sm-periode">12 bulan terakhir · ${esc(tgl(dari))} – ${esc(tgl(sampai))}</span>`;
+  const sub = `<span class="sm-chips">${chip('semua', 'Semua')}${chip('in', 'Sample In')}${chip('out', 'Sample Out')}${chip('pakai', 'Pemakaian')}</span><span class="sm-periode">12 bulan terakhir · ${esc(tgl(dari))} – ${esc(tgl(sampai))}</span>`;
   const jenisK = { k: 'jenis', label: 'Jenis', v: r => JENIS_S[r.jenis] || r.jenis, html: r => badgeS(r.jenis), cls: 'nw' };
   const qtyK = { k: 'qty', label: 'Qty', num: true, html: r => qtyHtml(r.qty), fmt: v => (num(v) > 0 ? '+' : '') + qf(v), total: fj !== 'semua' };   // total qty hanya bila In atau Out saja (campuran membingungkan)
   // nilai = qty × harga pokok (Sample Out: harga pokok diisi Zahir), bertanda sama dengan qty
-  const nilaiK = { k: 'nilai', label: 'Nilai', num: true, fmt: v => num(v) < 0 ? '−' + rp(Math.abs(num(v))) : rp(v), total: fj !== 'semua' };
+  const nilaiK = { k: 'nilai', label: 'Nilai', num: true, fmt: v => num(v) < 0 ? '−' + rp(Math.abs(num(v))) : rp(v), html: r => r.sumber === 'tf' && !num(r.nilai) ? '<span class="muted" title="Harga pokok pindah gudang tidak tersedia dari Zahir">—</span>' : esc(num(r.nilai) < 0 ? '−' + rp(Math.abs(num(r.nilai))) : rp(r.nilai)), total: fj !== 'semua' };
   const klik = r => rincianSample(all.filter(x => x.transaction_id === r.transaction_id));
   if (mode === 'dok') {
     const g = group(rows, r => r.transaction_id, r => ({ ...r, brg: [], qty: 0, nilai: 0 }), (g, r) => { g.brg.push(r.nama_produk || r.kode_produk); g.qty += num(r.qty); g.nilai += num(r.nilai); });
     laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(g), klik,
       cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK,
         { k: 'brg', label: 'Barang', v: r => r.brg.join(', '), html: r => `${esc(r.brg[0] || '—')}${r.brg.length > 1 ? ` <span class="muted">+${r.brg.length - 1} lainnya</span>` : ''}` },
-        qtyK, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
+        qtyK, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang', v: gudangS }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
   } else laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(rows), klik,
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK, { k: 'kode_produk', label: 'Kode', cls: 'nw' }, { k: 'nama_produk', label: 'Barang' },
-      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'harga', label: 'Harga pokok', num: true, fmt: rp }, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
+      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'harga', label: 'Harga pokok', num: true, fmt: rp }, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang', v: gudangS }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
   $$('#dSub [data-sj]').forEach(b => b.onclick = () => { VIEW.sampleJ = b.dataset.sj; pgSample(all); });
 }
 function rincianSample(rr) {
   if (!rr.length) return; const d = rr[0];
-  rincian(`${JENIS_S[d.jenis] || ''} ${d.nomor}`.trim(), `${tgl(d.tanggal)} · ${d.nama_gudang || '—'} · ${d.keterangan || ''}`,
+  rincian(`${JENIS_S[d.jenis] || ''} ${d.nomor}`.trim(), `${tgl(d.tanggal)} · ${gudangS(d) || '—'} · ${d.keterangan || ''}`,
     [{ k: 'baris', label: '#', num: true }, { k: 'kode_produk', label: 'Kode', cls: 'nw' }, { k: 'nama_produk', label: 'Barang' }, { k: 'qty', label: 'Qty', num: true, fmt: v => (num(v) > 0 ? '+' : '') + qf(v), total: true }, { k: 'satuan', label: 'Satuan' }, { k: 'harga', label: 'Harga pokok', num: true, fmt: rp }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }],
     [...rr].sort((a, b) => a.baris - b.baris));
 }

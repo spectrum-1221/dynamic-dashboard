@@ -151,7 +151,12 @@
         </button>
         <button type="button" class="aksi-kartu keluar" data-sample="out">
           <span class="ak-ikon"><svg viewBox="0 0 24 24"><path d="M12 14.5v-11m0 0-4 4m4-4 4 4"/><path d="M4.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg></span>
-          <span class="ak-teks"><b>Sample Out</b><small>Catat barang sample yang keluar · stok berkurang</small></span>
+          <span class="ak-teks"><b>Sample Out</b><small>Pindah gudang · dari gudang asal ke gudang tujuan</small></span>
+          <span class="ak-plus" aria-hidden="true">+</span>
+        </button>
+        <button type="button" class="aksi-kartu pakai" data-sample="pakai">
+          <span class="ak-ikon"><svg viewBox="0 0 24 24"><path d="M5 7h14l-1.2 12.2a1.5 1.5 0 0 1-1.5 1.3H7.7a1.5 1.5 0 0 1-1.5-1.3L5 7Z"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M10 11v6M14 11v6"/></svg></span>
+          <span class="ak-teks"><b>Sample Pemakaian</b><small>Inventory consumption · stok terpakai</small></span>
           <span class="ak-plus" aria-hidden="true">+</span>
         </button>
       </div>
@@ -185,7 +190,7 @@
         <label class="fl">Nama untuk departemen<input id="sArea" placeholder="Area"><small>Departemen di Zahir ditampilkan dengan nama ini di filter dan laporan.</small></label>
         <div class="row"><button class="btn primary" id="btnSimpanSet" type="button">Simpan</button></div>
         <h3 class="mt">Sumber data</h3>
-        <p class="muted small">Semua data diambil dari laporan API Zahir: penawaran harga dari <code>sales_quotations</code>; top pelanggan dan top barang (barang terjual) dari <code>sales_invoice_detail</code>; barang diminta dari <code>inventory_transfer_detail</code>. Salesman = proyek pada transaksi; area = departemen. Input Sample In / Sample Out (menu Barang Diminta) disimpan ke Zahir sebagai <code>inventory_adjustments</code>.</p>
+        <p class="muted small">Semua data diambil dari laporan API Zahir: penawaran harga dari <code>sales_quotations</code>; top pelanggan dan top barang (barang terjual) dari <code>sales_invoice_detail</code>; barang diminta dari <code>inventory_transfer_detail</code>. Salesman = proyek pada transaksi; area = departemen. Input sample disimpan ke Zahir: Sample In sebagai <code>inventory_adjustments</code>, Sample Out sebagai pindah gudang <code>inventory_transfers</code>, Sample Pemakaian sebagai <code>inventory_consumptions</code>.</p>
         <div class="row"><button class="btn" id="btnCekPen" type="button">Cek respons API penawaran</button><button class="btn" id="btnCekJual" type="button">Cek respons API penjualan</button><button class="btn" id="btnCekPin" type="button">Cek respons API pindah gudang</button></div>
         <pre class="json cek" id="cekHasil">Memakai periode yang dipilih di filter. Hasilnya menunjukkan kolom laporan Zahir yang terbaca untuk tiap kolom dasbor.</pre>
       </div>
@@ -202,7 +207,8 @@
     <div class="dlg-h"><div><h3 id="smJudul">Sample In</h3><p class="muted small" id="smSub"></p></div><button class="icon-btn" type="button" data-close aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div class="sm-isi">
       <div class="sm-grid">
-        <label class="sm-f lebar">Pilih Gudang<select id="smGudang" data-cari="gudang" required></select></label>
+        <label class="sm-f lebar"><span id="smGudangLbl">Pilih Gudang</span><select id="smGudang" data-cari="gudang" required></select></label>
+        <label class="sm-f lebar hide" id="smKeGudangW">Ke Gudang<select id="smKeGudang" data-cari="gudang"></select></label>
         <label class="sm-f">Tanggal<input type="date" id="smTanggal" required></label>
         <label class="sm-f">No. Referensi<input id="smNomor" placeholder="Otomatis dari Zahir" maxlength="50"></label>
         <label class="sm-f lebar2">Deskripsi<span class="sm-desk"><b id="smDeskAwal">Sample In,</b><input id="smDesk" maxlength="220" placeholder="keterangan tambahan (boleh kosong)"></span></label>
@@ -210,7 +216,7 @@
         <label class="sm-f">Proyek (salesman)<select id="smProyek" data-cari="proyek"></select></label>
       </div>
       <div class="tbl-wrap sm-tbl"><table class="tbl">
-        <thead><tr><th>#</th><th>Produk</th><th>Akun</th><th class="num">Jumlah</th><th>Satuan</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>Produk</th><th id="smThAkun">Akun</th><th class="num">Jumlah</th><th>Satuan</th><th></th></tr></thead>
         <tbody id="smBaris"></tbody>
       </table></div>
       <button class="btn small sm-tambah" type="button" id="smTambah">+ Tambah baris baru</button>

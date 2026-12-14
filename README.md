@@ -15,7 +15,11 @@ Dasbor kinerja sales dan pergerakan sample untuk Zahir ERP / Zahir Online. Polan
 | Top Barang | Sama seperti Top Pelanggan, untuk barang terjual | API `sales_invoice_detail` |
 | Barang Diminta | Semua pindah gudang, **tanpa syarat gudang** (sample = barang diminta). Top 15 barang menurut frekuensi (jumlah dokumen) atau qty, rekap per gudang tujuan, dan rincian dari gudang → ke gudang | API `GET /api/v2/reports/inventory_transfer_detail` |
 
-**Input Sample In / Sample Out** (menu Barang Diminta): satu-satunya fitur yang **menulis** ke Zahir. Form membuat dokumen *Inventory Adjustment* lewat `POST /api/v2/inventory_adjustments` (cadangan: `/api/v2/defaults/inventory_adjustments` bila rute pertama tidak ada), atas nama akun Zahir yang sedang login. Sample In = qty positif, Sample Out = qty negatif. Gudang, departemen, proyek, akun, dan produk diambil dari data master Zahir; nilai bawaan dari `GET /api/v2/defaults/inventory_adjustments`. Saat Tim & Akses aktif, hanya peran dengan centang **Input sample** (dan akses menu Barang Diminta) yang bisa memakainya; saat tidak aktif, semua pengguna bisa. Dokumen sample tidak muncul di laporan Barang Diminta, karena laporan itu membaca pindah gudang.
+**Input Sample** (menu Sample): satu-satunya fitur yang **menulis** ke Zahir, atas nama akun Zahir yang sedang login, sebagai Draft.
+- **Sample In**: *Inventory Adjustment* (`POST /api/v2/inventory_adjustments`, cadangan `/api/v2/defaults/inventory_adjustments`), qty positif.
+- **Sample Out**: *Pindah Gudang* (`POST /api/v2/inventory_transfers`) dari gudang asal ke gudang tujuan. Dokumen Sample Out lama (Inventory Adjustment qty negatif) tetap tampil dan bisa diubah.
+- **Sample Pemakaian**: *Inventory Consumption* (`POST /api/v2/inventory_consumptions`).
+Bentuk data pindah gudang dan pemakaian mengikuti form web Zahir; belum diuji ke server Zahir asli. Nilai Sample Out memakai HPP produk bila Zahir menyertakannya di rincian dokumen; bila tidak, tampil "—". Gudang, departemen, proyek, akun, dan produk diambil dari data master Zahir; nilai bawaan dari `GET /api/v2/defaults/inventory_adjustments`. Saat Tim & Akses aktif, hanya peran dengan centang **Input sample** (dan akses menu Barang Diminta) yang bisa memakainya; saat tidak aktif, semua pengguna bisa. Dokumen sample tidak muncul di laporan Barang Diminta, karena laporan itu membaca pindah gudang.
 
 **Filter global:** periode, salesman, area (= departemen Zahir; namanya bisa diganti di Pengaturan), dan gudang tujuan.
 

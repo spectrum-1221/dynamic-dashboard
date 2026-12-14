@@ -11,8 +11,11 @@ const LAPORAN = {
   pindah: { ep: '/api/v2/reports/inventory_transfer_detail', query: {}, period: ['daily', null] },
   // riwayat Sample In / Sample Out yang dibuat dari dashboard: dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…"
   sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },
+  // sejak Sample Out = Pindah Gudang dan ada Sample Pemakaian (Inventory Consumption); dibaca bersama "sample", tidak bisa diminta langsung
+  sampleTf: { ep: '/api/v2/inventory_transfers', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => /^\s*sample\s*out\b/i.test(String(r?.description || '')) },
+  samplePakai: { ep: '/api/v2/inventory_consumptions', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => /^\s*sample\s*pemakaian\b/i.test(String(r?.description || '')) },
 };
-// deskripsi dokumen buatan form Sample selalu diawali "Sample In" atau "Sample Out" (lihat server.js /sample)
+// deskripsi dokumen buatan form Sample selalu diawali "Sample In", "Sample Out" atau "Sample Pemakaian" (lihat server.js /sample)
 const DESK_SAMPLE = /^\s*sample\s*(in|out)\b/i;
 
 const normKunci = k => String(k).toLowerCase().replace(/__/g, '.');
@@ -174,13 +177,14 @@ function saringPeriode(bagian) {
 // <endpoint>/{id}, satu per satu karena Zahir memutus permintaan paralel. Hasilnya disimpan sampai dokumen berubah.
 const adaRincian = r => Array.isArray(r?.line_items) && r.line_items.some(x => x && x.quantity != null);
 // hanya kolom yang dipakai yang disimpan; master barang pada respons detail sangat besar
-const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, unit_cost: x.unit_cost, warehouse: x.warehouse && { id: x.warehouse.id, name: x.warehouse.name }, discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
+const gdR = g => g && { id: g.id, name: g.name };
+const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, unit_cost: x.unit_cost, cost: x.cost, warehouse: gdR(x.warehouse), origin_warehouse: gdR(x.origin_warehouse), destination_warehouse: gdR(x.destination_warehouse), discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
   description: x.description, project: x.project && { id: x.project.id, name: x.project.name }, department: x.department && { id: x.department.id, name: x.department.name },
-  product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, category: x.product.category && { name: x.product.category.name } } });
+  product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, unit_cogs: x.product.unit_cogs, unit_cost: x.product.unit_cost, category: x.product.category && { name: x.product.category.name } } });
 // Rincian diambil PARALEL TERBATAS (bawaan 4 sekaligus). Bila Zahir menolak / memutus koneksi (429, 5xx, galat jaringan),
 // jumlah paralel langsung turun ke 1 dan dokumen itu dicoba lagi — jadi tidak pernah lebih buruk dari cara berurutan.
 // luar (opsional): simpanan bersama lintas server (Redis) { ambil(kunci[]) → Map, simpan([[kunci, nilai]]) }.
-const ringkasDetail = j => ({ line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: j.warehouse && { id: j.warehouse.id, name: j.warehouse.name }, created: j.created && { user: j.created.user && { name: j.created.user.name } } });
+const ringkasDetail = j => ({ line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: gdR(j.warehouse), origin_warehouse: gdR(j.origin_warehouse), destination_warehouse: gdR(j.destination_warehouse), created: j.created && { user: j.created.user && { name: j.created.user.name } } });
 async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now, paralel = 4, luar = null }) {
   const mulai = jam(), info = { perlu: 0, terambil: 0, kurang: 0, galat: '', dariSimpanan: 0 }, belum = new Set(), hasil = new Map();
   const capOf = rec => String(rec.updated?.time || rec.updated_at || '');
@@ -224,22 +228,27 @@ async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 2500
   const out = catatan.map(rec => {
     if (!rec || adaRincian(rec) || !rec.id) return rec;
     const d = hasil.get(rec.id);
-    if (d) { info.terambil++; return { ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department, warehouse: rec.warehouse || d.warehouse, created: rec.created || d.created }; }
+    if (d) { info.terambil++; return { ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department, warehouse: rec.warehouse || d.warehouse, origin_warehouse: rec.origin_warehouse || d.origin_warehouse, destination_warehouse: rec.destination_warehouse || d.destination_warehouse, created: rec.created || d.created }; }
     info.kurang++; belum.add(String(rec.number || '')); return rec;
   });
   return { catatan: out, info, belum };
 }
 const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results ?? j.data ?? j.items ?? j.rows)); if (Array.isArray(a)) return a; if (a && typeof a === 'object') { for (const v of Object.values(a)) if (Array.isArray(v)) return v; } return []; };
 
-// riwayat sample: satu baris per dokumen × barang. Bentuknya mengikuti dokumen inventory_adjustments Zahir (bukan tebakan).
+// riwayat sample: satu baris per dokumen × barang. Bentuk inventory_adjustments terverifikasi; inventory_transfers & inventory_consumptions
+// mengikuti form web Zahir (origin_warehouse/destination_warehouse, warehouse). d._sumber: adj | tf | pakai.
 function sampleBaris(catatan) {
   const out = [];
   for (const d of catatan) {
     if (!d || !Array.isArray(d.line_items)) continue;
+    const sumber = d._sumber || 'adj';
     d.line_items.forEach((x, i) => {
       if (!x) return;
-      const qty = angka(x.quantity), harga = angka(x.unit_cost), gd = x.warehouse || d.warehouse || {}, dept = x.department || d.department || {}, pr = x.project || d.project || {};
-      out.push({ transaction_id: String(d.id || d.number || ''), tanggal: tgl10(d.date), nomor: String(d.number || ''), jenis: qty < 0 ? 'out' : 'in', baris: i + 1,
+      const q = angka(x.quantity), qty = sumber === 'adj' ? q : -Math.abs(q);   // pindah gudang & pemakaian = barang keluar
+      // pindah gudang tidak membawa harga pokok: pakai HPP produk bila Zahir menyertakannya di rincian
+      const harga = angka(x.unit_cost ?? x.cost ?? x.unit_price) || (sumber !== 'adj' ? angka(x.product?.unit_cogs ?? x.product?.unit_cost) : 0), dept = x.department || d.department || {}, pr = x.project || d.project || {};
+      const gd = (sumber === 'tf' ? x.origin_warehouse || d.origin_warehouse : x.warehouse || d.warehouse) || {}, ke = sumber === 'tf' ? x.destination_warehouse || d.destination_warehouse || {} : {};
+      out.push({ transaction_id: String(d.id || d.number || ''), sumber, tanggal: tgl10(d.date), nomor: String(d.number || ''), jenis: sumber === 'tf' ? 'out' : sumber === 'pakai' ? 'pakai' : qty < 0 ? 'out' : 'in', baris: i + 1, ke_gudang: String(ke.name || ''),
         keterangan: String(d.description || ''), status: String(d.status?.name || d.status || ''), dibuat: String(d.created?.user?.name || ''),
         warehouse_id: String(gd.id || gd.name || ''), nama_gudang: String(gd.name || ''), project_id: String(dept.name || ''), nama_area: String(dept.name || ''),
         salesman_id: String(pr.id || pr.name || ''), nama_salesman: String(pr.name || ''),
