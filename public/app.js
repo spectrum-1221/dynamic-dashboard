@@ -76,7 +76,7 @@ $('#fLogin').addEventListener('submit', async e => {
   } catch (er) { $('#loginErr').textContent = er.message; }
   finally { btn.disabled = false; btn.textContent = 'Masuk'; }
 });
-function keluar(pesan) { S.del('sess'); S.del('co'); CACHE.clear(); LALU = null; DATA = null; IZIN = null; AK = null; AK_UBAH = false; st = { sesi: '', server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
+function keluar(pesan) { S.del('sess'); S.del('co'); S.del('izin'); LOKAL.clear(); CACHE.clear(); LALU = null; DATA = null; IZIN = null; AK = null; AK_UBAH = false; st = { sesi: '', server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
 $('#btnLogout').onclick = () => keluar(); $('#btnLogoutCo').onclick = () => keluar(); $('#btnBatalCo').onclick = () => { location.hash = '#/' + (TERAKHIR || 'penawaran'); };
 // menu profil (kanan atas): akun, perusahaan, Tim & Akses, Pengaturan, Keluar, versi
 function profil(buka) { const m = $('#profilMenu'), b = $('#btnProfil'); buka = buka ?? m.classList.contains('hide'); m.classList.toggle('hide', !buka); b.setAttribute('aria-expanded', String(buka)); }
@@ -172,7 +172,8 @@ async function pakaiDatabase() {
 
 /* ================= IZIN ================= */
 let IZIN = null, IZIN_AT = 0;
-async function muatIzin() { const i = await api('/akses/saya'); IZIN_AT = Date.now(); const beda = !!IZIN && JSON.stringify(IZIN) !== JSON.stringify(i); IZIN = i; pakaiIzin(); return beda; }
+const akunKini = () => st.me?.email || st.me?.username || st.me?.name || '';
+async function muatIzin() { const i = await api('/akses/saya'); IZIN_AT = Date.now(); const beda = !!IZIN && JSON.stringify(IZIN) !== JSON.stringify(i); IZIN = i; S.set('izin', { u: akunKini(), i }); pakaiIzin(); return beda; }
 function pakaiIzin() {
   $$('[data-nav]').forEach(a => { const n = a.dataset.nav; if (n === 'akses') a.classList.toggle('hide', !!IZIN && IZIN.aktif && !IZIN.admin); else if (n !== 'pengaturan' && n !== 'perusahaan') a.classList.toggle('hide', !!IZIN && !bolehMenu(n)); });
   document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
@@ -363,6 +364,21 @@ async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal, cepat = fal
   }
   return satukan(bagian);
 }
+// ---- data terakhir disimpan di browser (IndexedDB): saat dibuka / di-refresh angka LANGSUNG tampil, lalu diperbarui diam-diam ----
+// Kunci memuat akun, izin, perusahaan, halaman & periode, jadi data orang/izin/perusahaan lain tidak pernah tertukar. Dihapus saat Keluar.
+const LOKAL = (() => {
+  let db = null;
+  const buka = () => db || (db = new Promise((ok, gagal) => { try { const r = indexedDB.open('dynamic-dashboard', 1); r.onupgradeneeded = () => r.result.createObjectStore('lap'); r.onsuccess = () => ok(r.result); r.onerror = () => gagal(r.error); } catch (e) { gagal(e); } }));
+  const tx = async (mode, fn) => { const d = await buka(); return new Promise((ok, gagal) => { const t = d.transaction('lap', mode), q = fn(t.objectStore('lap')); t.oncomplete = () => ok(q && q.result); t.onerror = () => gagal(t.error); }); };
+  return {
+    get: k => tx('readonly', o => o.get(k)).catch(() => null),
+    set: (k, v) => tx('readwrite', o => o.put(v, k)).catch(() => {}),
+    clear: () => tx('readwrite', o => o.clear()).catch(() => {}),
+  };
+})();
+const UMUR_LOKAL = 7 * 864e5;
+const kunciLokal = h => [st.me?.email || st.me?.username || st.me?.name || '', JSON.stringify(IZIN || {}), kunciData(h.cq)].join('|');
+const jamPendek = t => new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const PENDENGAR = new Map();
 const kunciData = name => { const { dari, sampai } = periode(); return [coKey(), name, dari, sampai].join('|'); };
 function ambil(name, kemajuan) {
@@ -683,6 +699,13 @@ async function rute() {
   if (pilih) { $('#btnBatalCo').classList.toggle('hide', !st.company); if (!st.companies.length) muatPerusahaan(); else { gambarCo($('#coQ').value); $('#coQ').focus(); } return; }
   if (!SET) muatSet();
   if (!IZIN) {
+    // izin terakhir di tab ini dipakai langsung (tanpa menunggu server); diperiksa ulang di belakang dan tampilan dibangun ulang bila berubah
+    const s = S.get('izin');
+    if (s && s.i && s.u === akunKini()) {
+      IZIN = s.i; IZIN_AT = 0; pakaiIzin();
+      muatIzin().then(beda => { if (beda) { resetData(); rute(); } }).catch(e => { if (e.status === 403) { S.del('izin'); resetData(); IZIN = null; rute(); } });
+      return rute();
+    }
     halaman('pgDash'); $('#filters').classList.add('hide'); resetData(); HAL = null;
     try { await muatIzin(); } catch (e) { pakaiIzin(); banner(esc(e.message)); return; }
     banner(''); return rute();
@@ -705,16 +728,21 @@ let NOMOR = 0, MEMUAT = false, SIDIK = '', SEGAR = null;
 async function tampil() {
   if (!HAL) return; const no = ++NOMOR, h = HAL;
   WAKTU_MUAT = 0; infoPeriode();
+  // data tersimpan di browser (bila ada) ditampilkan seketika; pengambilan dari Zahir tetap berjalan di belakang
+  const simpanan = CACHE.has(kunciData(h.cq)) ? null : await LOKAL.get(kunciLokal(h)); if (no !== NOMOR) return;
+  const dariSimpan = !!(simpanan && Array.isArray(simpanan.rows) && Date.now() - simpanan.at < UMUR_LOKAL);
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
   // judul, keterangan & pilihan tampilan laporan menu sebelumnya jangan tertinggal selama data menu ini dimuat
   $('#dTitle').textContent = 'Laporan detail'; $('#dSub').innerHTML = ''; $('#dMode').classList.add('hide'); $('#dMode').innerHTML = '';
   MEMUAT = true; SIDIK = ''; SEBAGIAN = false; DATA = null; banner('');
+  if (dariSimpan) { pasangData(h, simpanan.rows, { simpan: false }); $('#autoInfo').textContent = `Data tersimpan ${jamPendek(simpanan.at)} · memperbarui dari Zahir…`; }
   let digambar = 0;
   const kemajuan = (sementara, n, total, tahap) => {
     if (no !== NOMOR) return;
     const rows = (h.pilih ? sementara[h.pilih] : sementara.rows) || [];
     const info = tahap === 'daftar' ? 'Mengambil daftar dokumen' : tahap === 'rincian' ? `Melengkapi rincian (qty) ${n} dari ${total} bagian` : `Memuat ${n} dari ${total} bagian`;
+    if (dariSimpan) { $('#autoInfo').textContent = `Data tersimpan ${jamPendek(simpanan.at)} · ${info.toLowerCase()}…`; return; }   // jangan timpa data lengkap tersimpan dengan data parsial
     const judul = $('#kpis .load .kl'); if (judul && !digambar) judul.textContent = info + '…';
     // gambar saat data pertama masuk, lalu paling sering tiap 1,5 detik
     if (rows.length && Date.now() - digambar >= 1500) { digambar = Date.now(); SEBAGIAN = true; pasangData(h, rows); }
@@ -725,21 +753,24 @@ async function tampil() {
     // tunggu auto refresh yang masih berjalan, supaya permintaan ke Zahir tidak paralel
     if (SEGAR && !CACHE.has(kunciData(h.cq))) await SEGAR; if (no !== NOMOR) return;
     const j = await ambil(h.cq, kemajuan); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
-    SEBAGIAN = false; pasangData(h, rows);
+    SEBAGIAN = false; pasangData(h, rows); if (dariSimpan) $('#autoInfo').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
     // pembanding diambil setelah periode ini (berurutan, tidak paralel)
     const baru = await muatLalu(h); if (no !== NOMOR) return;
     if (baru) gambarUlang();
     WAKTU_MUAT = Date.now() - mulaiMuat; infoPeriode(); MEMUAT = false;
   } catch (e) {
     if (no !== NOMOR) return;
+    // gagal memperbarui tapi data tersimpan sudah tampil: biarkan tampil dengan keterangan (kecuali sesi/izin berubah)
+    if (dariSimpan && e.status !== 401 && e.status !== 403) { MEMUAT = false; banner(`Menampilkan data tersimpan (${esc(jamPendek(simpanan.at))}). Gagal memperbarui dari Zahir: ${esc(e.message)}`); return; }
     MEMUAT = false; SEBAGIAN = false; DATA = null;
     if (e.status === 403 && IZIN?.aktif) { CACHE.clear(); LALU = null; }
     $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
     banner(`Data tidak bisa diambil: ${esc(e.message)}.` + (h.cq.startsWith('lap:') ? ' Data diambil dari API laporan Zahir; buka Pengaturan → "Cek respons API" untuk melihat jawaban Zahir.' : ''));
   }
 }
-function pasangData(h, rows) {
+function pasangData(h, rows, { simpan = true } = {}) {
   DATA = rows; SIDIK = JSON.stringify(rows); banner('');
+  if (simpan && !SEBAGIAN) LOKAL.set(kunciLokal(h), { rows, at: Date.now() });
   // pilihan filter dari data periode ini
   if (h.sales) isiPilihan($('#fSales'), pasangan(rows, salesKey, salesNama), 'Semua salesman');
   isiPilihan($('#fArea'), pasangan(rows, areaKey, areaNama), 'Semua ' + labelArea().toLowerCase());
