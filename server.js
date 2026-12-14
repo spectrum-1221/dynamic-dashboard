@@ -458,7 +458,8 @@ const MASTER = {
   akun: '/api/v2/accounts', produk: '/api/v2/products',
 };
 const ringkasMaster = (jenis, x) => {
-  const o = { id: x.id, code: x.code_formatted || x.code || '', name: x.name || x.alias_name || '' };
+  const st = String(x.status?.name || x.status || '').toLowerCase();
+  const o = { id: x.id, code: x.code_formatted || x.code || '', name: x.name || x.alias_name || '', aktif: x.is_active === false ? false : !/inactive|nonaktif|tidak aktif/.test(st) };
   if (jenis === 'produk') {
     const units = new Map(); if (x.unit?.id) units.set(x.unit.id, { id: x.unit.id, name: x.unit.name || x.unit.code, konversi: 1 });
     for (const c of x.unit_conversions || []) if (c?.unit?.id && !units.has(c.unit.id)) units.set(c.unit.id, { id: c.unit.id, name: c.unit.name || c.unit.code, konversi: Number(c.conversion_value ?? c.conversion) || 1 });

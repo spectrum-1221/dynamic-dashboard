@@ -196,12 +196,12 @@
     <div class="dlg-h"><div><h3 id="smJudul">Sample In</h3><p class="muted small" id="smSub"></p></div><button class="icon-btn" type="button" data-close aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <div class="sm-isi">
       <div class="sm-grid">
-        <label class="sm-f lebar">Pilih Gudang<select id="smGudang" required></select></label>
+        <label class="sm-f lebar">Pilih Gudang<select id="smGudang" data-cari="gudang" required></select></label>
         <label class="sm-f">Tanggal<input type="date" id="smTanggal" required></label>
         <label class="sm-f">No. Referensi<input id="smNomor" placeholder="Otomatis dari Zahir" maxlength="50"></label>
         <label class="sm-f lebar2">Deskripsi<span class="sm-desk"><b id="smDeskAwal">Sample In,</b><input id="smDesk" maxlength="220" placeholder="keterangan tambahan (boleh kosong)"></span></label>
-        <label class="sm-f">Departemen<select id="smDept"></select></label>
-        <label class="sm-f">Proyek (salesman)<select id="smProyek"></select></label>
+        <label class="sm-f">Departemen<select id="smDept" data-cari="dept"></select></label>
+        <label class="sm-f">Proyek (salesman)<select id="smProyek" data-cari="proyek"></select></label>
       </div>
       <div class="tbl-wrap sm-tbl"><table class="tbl">
         <thead><tr><th>#</th><th>Produk</th><th>Akun</th><th class="num">Jumlah</th><th>Satuan</th><th></th></tr></thead>
@@ -209,6 +209,7 @@
       </table></div>
       <button class="btn small sm-tambah" type="button" id="smTambah">+ Tambah baris baru</button>
       <ul id="smPanel" class="sm-panel" role="listbox" hidden></ul>
+      <div id="smCari" class="sm-panel sm-cari" hidden><div class="sc-atas"><input type="search" id="scQ" placeholder="Cari kode / nama…" autocomplete="off" aria-label="Cari"><button type="button" class="btn small" id="scSegar" title="Muat ulang daftar dari Zahir" aria-label="Muat ulang dari Zahir"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg></button></div><div class="sc-kepala"><span>Kode</span><span>Nama</span><span>Status</span></div><ul id="scDaftar" role="listbox"></ul></div>
       <p class="muted small" id="smCatatan"></p>
       <p class="err" id="smErr" role="alert"></p>
     </div>

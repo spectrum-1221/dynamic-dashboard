@@ -19,7 +19,7 @@ const pilihAda = (list, ...calon) => calon.find(c => c && list.some(x => x.id ==
 
 // data master diambil satu per satu (Zahir memutus permintaan paralel) dan disimpan selama halaman terbuka
 async function muatMaster() {
-  if (SM.master && SM.masterKey === coKey()) return SM.master;
+  if (SM.master && SM.masterKey === coKey() && Date.now() - (SM.masterAt || 0) < 60000) return SM.master;
   const m = {};
   for (const [k, ep] of [['gudang', 'gudang'], ['dept', 'departemen'], ['proyek', 'proyek'], ['akun', 'akun'], ['produk', 'produk']]) {
     $('#smSub').textContent = 'Mengambil data ' + ep + ' dari Zahir…';
@@ -27,7 +27,7 @@ async function muatMaster() {
   }
   try { $('#smSub').textContent = 'Mengambil nilai bawaan…'; m.bawaan = await api('/master/bawaan'); } catch { m.bawaan = {}; }
   m.produk.sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name), 'id', { numeric: true }));
-  SM.master = m; SM.masterKey = coKey(); return m;
+  SM.master = m; SM.masterKey = coKey(); SM.masterAt = Date.now(); return m;
 }
 
 // dok = dokumen dari GET /sample/:id untuk MENGUBAH transaksi; tanpa dok = transaksi baru
@@ -53,7 +53,7 @@ async function bukaSample(jenis, dok = null) {
     if (b.number && !$('#smNomor').value) $('#smNomor').placeholder = 'Otomatis (mis. ' + b.number + ')';
     if (dok) isiDariDokumen(m, dok); else { deskBawaan(); tambahBaris(); }
     $('#smSub').textContent = dok ? `Status di Zahir: ${STATUS_S(dok.status)} · perubahan disimpan ke dokumen yang sama.` : 'Dokumen dibuat di Zahir sebagai Draft, atas nama akun yang sedang login.';
-    $('#smSimpan').disabled = false;
+    hiasPilih(); $('#smSimpan').disabled = false;
   } catch (e) { $('#smSub').textContent = ''; $('#smErr').textContent = 'Data master tidak bisa diambil: ' + e.message; }
 }
 
@@ -79,12 +79,13 @@ function gambarBaris() {
     return `<tr data-i="${i}">
       <td class="muted">${i + 1}</td>
       <td class="sm-produk"><div class="sm-cb"><input data-f="produk" placeholder="Pilih kode barang…" value="${esc(b.produk ? labelProduk(b.produk) : b.cari || '')}" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="smPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></td>
-      <td><select data-f="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>
+      <td><select data-f="akun" data-cari="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>
       <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
       <!-- harga pokok tidak diisi di sini: Zahir mengisinya otomatis -->
       <td><button class="icon-btn sm-hapus" type="button" data-hapus="${i}" aria-label="Hapus baris" title="Hapus baris"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></td></tr>`;
   }).join('');
+  hiasPilih($('#smBaris'));
 }
 // jumlah yang diketik: Sample Out boleh diisi 1 atau -1 (dua-duanya = keluar 1); Sample In harus positif
 const qtyEfektif = b => SM.jenis === 'out' ? Math.abs(num(b.qty)) : num(b.qty);
@@ -116,6 +117,7 @@ $('#smTambah').onclick = () => tambahBaris();
 const PANEL_MAKS = 300;
 let PANEL = { inp: null, isi: [], aktif: 0 };
 function bukaPanel(inp) {
+  if (!$('#smCari').hidden) $('#smCari').hidden = true;   // hanya satu daftar terbuka
   const q = inp.value.trim().toLowerCase(), semua = SM.master?.produk || [];
   const dipilih = SM.baris[+inp.closest('tr').dataset.i]?.produk;
   const cocok = q && !(dipilih && inp.value === labelProduk(dipilih)) ? semua.filter(p => (p.code + ' ' + p.name).toLowerCase().includes(q)) : semua;
@@ -207,6 +209,7 @@ function isiDariDokumen(m, dok) {
     return { id: x.id, produk: p, akun: x.akun, qty: String(x.qty), satuan: x.satuan || p.units[0]?.id || '', hargaAsli: x.harga };
   });
   if (!SM.baris.length) tambahBaris(); else gambarBaris();
+  hiasPilih();
 }
 async function editSample(id) {
   if (!IZIN || !IZIN.sample) return toast('Peran Anda tidak memiliki izin mengubah sample');
@@ -215,3 +218,65 @@ async function editSample(id) {
 }
 // tombol Edit di daftar transaksi (fase capture supaya klik baris tidak ikut membuka rincian)
 $('#dBody').addEventListener('click', e => { const b = e.target.closest('[data-sm-edit]'); if (!b) return; e.stopPropagation(); e.preventDefault(); editSample(b.dataset.smEdit); }, true);
+
+// ---- pencari untuk gudang, departemen, proyek & akun (seperti pemilih di Zahir): ketik untuk menyaring, ⟳ muat ulang dari Zahir ----
+const JENIS_CARI = { gudang: { ep: 'gudang', kosong: '— pilih gudang —', judul: 'Gudang' }, dept: { ep: 'departemen', kosong: '— tanpa departemen —', judul: 'Departemen' },
+  proyek: { ep: 'proyek', kosong: '— tanpa proyek —', judul: 'Proyek' }, akun: { ep: 'akun', kosong: '— pilih akun —', judul: 'Akun' } };
+const IKON_CARI = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
+function hiasPilih(root = $('#dlgSample')) {
+  root.querySelectorAll('select[data-cari]').forEach(sel => {
+    let btn = sel.nextElementSibling;
+    if (!btn || !btn.classList.contains('sm-pilih')) {
+      btn = document.createElement('button'); btn.type = 'button'; btn.className = 'sm-pilih'; btn.innerHTML = '<span></span>' + IKON_CARI;
+      btn.setAttribute('aria-haspopup', 'listbox'); sel.classList.add('sm-asli'); sel.tabIndex = -1; sel.after(btn);
+      btn.onclick = () => bukaCari(sel, btn); sel.addEventListener('change', () => labelPilih(sel, btn));
+    }
+    labelPilih(sel, btn);
+  });
+}
+function labelPilih(sel, btn) { const o = sel.selectedOptions[0]; btn.querySelector('span').textContent = o ? o.textContent : '—'; btn.classList.toggle('kosong', !sel.value); btn.disabled = sel.disabled; btn.title = (JENIS_CARI[sel.dataset.cari]?.judul || '') + ': ' + (o ? o.textContent : ''); }
+let CARI = { sel: null, btn: null, isi: [], aktif: 0 };
+function bukaCari(sel, btn) {
+  if (typeof tutupPanel === 'function' && !$('#smPanel').hidden) tutupPanel();   // hanya satu daftar terbuka
+  CARI = { sel, btn, isi: [], aktif: 0 }; const q = $('#scQ'); q.value = ''; gambarCari();
+  const p = $('#smCari'), r = btn.getBoundingClientRect(), bawah = innerHeight - r.bottom, tinggi = 360;
+  Object.assign(p.style, { left: Math.min(r.left, innerWidth - Math.max(r.width, 420) - 8) + 'px', width: Math.max(r.width, 420) + 'px', top: (bawah > tinggi + 8 ? r.bottom + 4 : Math.max(8, r.top - tinggi - 4)) + 'px' });
+  p.hidden = false; q.focus();
+}
+function tutupCari() { $('#smCari').hidden = true; if (CARI.btn) CARI.btn.focus(); CARI = { sel: null, btn: null, isi: [], aktif: 0 }; }
+function gambarCari() {
+  const { sel } = CARI; if (!sel) return;
+  const j = sel.dataset.cari, daftar = (SM.master && SM.master[j]) || [], peta = new Map(daftar.map(x => [String(x.id), x]));
+  const q = $('#scQ').value.trim().toLowerCase();
+  // isi = pilihan yang ada di select (sudah disaring server, mis. proyek salesman) + data kode/nama/status dari master
+  CARI.isi = [...sel.options].map(o => { const x = peta.get(o.value); return { v: o.value, kode: x ? x.code : '', nama: x ? x.name : o.textContent, aktif: x ? x.aktif !== false : true }; })
+    .filter(x => !q || (x.kode + ' ' + x.nama).toLowerCase().includes(q) || !x.v && !q);
+  CARI.aktif = Math.max(0, CARI.isi.findIndex(x => x.v === sel.value));
+  $('#scDaftar').innerHTML = CARI.isi.length ? CARI.isi.map((x, i) => `<li role="option" data-i="${i}"${i === CARI.aktif ? ' class="on"' : ''}${x.v === sel.value ? ' aria-selected="true"' : ''}>`
+    + (x.v ? `<b>${esc(x.kode || '—')}</b><span>${esc(x.nama)}</span><i class="sc-st${x.aktif ? '' : ' mati'}">${x.aktif ? 'Aktif' : 'Nonaktif'}</i>` : `<span class="muted">${esc(x.nama)}</span>`) + '</li>').join('')
+    : '<li class="kosong">Tidak ada yang cocok.</li>';
+  const on = $('#scDaftar li.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function pilihCari(i) { const x = CARI.isi[i], sel = CARI.sel; if (!x || !sel) return; sel.value = x.v; sel.dispatchEvent(new Event('change', { bubbles: true })); tutupCari(); }
+$('#scQ').addEventListener('input', gambarCari);
+$('#scQ').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = CARI.isi.length; if (!n) return; CARI.aktif = (CARI.aktif + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; $$('#scDaftar li[data-i]').forEach((li, k) => li.classList.toggle('on', k === CARI.aktif)); $('#scDaftar li.on')?.scrollIntoView({ block: 'nearest' }); }
+  else if (e.key === 'Enter') { e.preventDefault(); pilihCari(CARI.aktif); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); tutupCari(); }
+});
+$('#scDaftar').addEventListener('mousedown', e => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); pilihCari(+li.dataset.i); } });
+// ⟳ muat ulang daftar jenis ini dari Zahir, pilihan yang sudah dipilih tetap
+$('#scSegar').onclick = async () => {
+  const { sel } = CARI; if (!sel) return; const j = sel.dataset.cari, b = $('#scSegar'); b.disabled = true; b.classList.add('putar');
+  try {
+    SM.master[j] = (await api('/master/' + JENIS_CARI[j].ep)).results || [];
+    if (j === 'akun') { gambarBaris(); }
+    else { const v = sel.value, terbatas = j === 'proyek' && IZIN.terbatas; sel.innerHTML = opsi(SM.master[j], SM.master[j].some(x => x.id === v) ? v : (terbatas ? SM.master[j][0]?.id : ''), terbatas ? null : JENIS_CARI[j].kosong); hiasPilih(); }
+    CARI.sel = j === 'akun' ? $(`#smBaris tr[data-i="${CARI.btn?.closest('tr')?.dataset.i}"] select[data-cari]`) || CARI.sel : sel;
+    CARI.btn = CARI.sel.nextElementSibling; gambarCari(); toast(JENIS_CARI[j].judul + ': ' + n0(SM.master[j].length) + ' data dari Zahir');
+  } catch (e) { toast('Gagal memuat ulang: ' + e.message); }
+  finally { b.disabled = false; b.classList.remove('putar'); $('#scQ').focus(); }
+};
+$('#dlgSample').addEventListener('mousedown', e => { if (!$('#smCari').hidden && !e.target.closest('#smCari') && !e.target.closest('.sm-pilih')) tutupCari(); });
+$('#dlgSample').addEventListener('cancel', e => { if (!$('#smCari').hidden) { e.preventDefault(); tutupCari(); } });
+$('#dlgSample').addEventListener('close', () => { $('#smCari').hidden = true; });
