@@ -220,8 +220,8 @@ $('#btnCekPen').onclick = () => cekLaporan('penawaran'); $('#btnCekJual').onclic
 function banner(html) { const b = $('#banner'); b.innerHTML = html; b.classList.toggle('hide', !html); }
 
 // ---- periode & pengambilan data ----
-function periode() {
-  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), v = HAL && HAL.tanpaFilter ? '12bulan' : $('#fPeriode').value;   // menu tanpa filter: 12 bulan terakhir
+function periode(h = HAL) {
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), v = h && h.tanpaFilter ? '12bulan' : $('#fPeriode').value;   // menu tanpa filter: 12 bulan terakhir
   if (v === 'bulan') return { dari: ymd(new Date(y, m, 1)), sampai: ymd(new Date(y, m + 1, 0)) };
   if (v === 'bulanlalu') return { dari: ymd(new Date(y, m - 1, 1)), sampai: ymd(new Date(y, m, 0)) };
   if (v === '3bulan') return { dari: ymd(new Date(y, m - 2, 1)), sampai: ymd(new Date(y, m + 1, 0)) };
@@ -380,16 +380,18 @@ const UMUR_LOKAL = 7 * 864e5;
 const kunciLokal = h => [st.me?.email || st.me?.username || st.me?.name || '', JSON.stringify(IZIN || {}), kunciData(h.cq)].join('|');
 const jamPendek = t => new Date(t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const PENDENGAR = new Map();
-const kunciData = name => { const { dari, sampai } = periode(); return [coKey(), name, dari, sampai].join('|'); };
+const halamanDari = name => (HAL && HAL.cq === name ? HAL : Object.values(PAGES).find(x => x.cq === name)) || HAL;
+const kunciData = name => { const { dari, sampai } = periode(halamanDari(name)); return [coKey(), name, dari, sampai].join('|'); };
+const SELESAI = new Set();   // kunci CACHE yang datanya sudah lengkap
 function ambil(name, kemajuan) {
-  const { dari, sampai } = periode(), key = kunciData(name);
+  const { dari, sampai } = periode(halamanDari(name)), key = kunciData(name);
   PENDENGAR.set(key, kemajuan);
   if (!CACHE.has(key)) {
     WAKTU_PENUH.set(key, Date.now());
-    // berhenti bila halaman/periode/perusahaan ini sudah tidak dipakai, supaya tidak membebani Zahir
-    const batal = () => !st.token || !HAL || kunciData(HAL.cq) !== key;
+    // berhenti bila keluar atau periode/perusahaan berubah; pindah menu TIDAK membatalkan (data tetap dimuat di latar belakang)
+    const batal = () => !st.token || kunciData(name) !== key;
     CACHE.set(key, ambilBertahap(name.slice(4), dari, sampai, { batal, cepat: /^(penawaran|analitik)$/.test(name.slice(4)), kemajuan: (...x) => { const fn = PENDENGAR.get(key); if (fn) fn(...x); } })
-      .catch(e => { CACHE.delete(key); throw e; }));
+      .then(j => { SELESAI.add(key); return j; }).catch(e => { CACHE.delete(key); throw e; }));
   }
   return CACHE.get(key);
 }
@@ -729,7 +731,7 @@ async function tampil() {
   if (!HAL) return; const no = ++NOMOR, h = HAL;
   WAKTU_MUAT = 0; infoPeriode();
   // data tersimpan di browser (bila ada) ditampilkan seketika; pengambilan dari Zahir tetap berjalan di belakang
-  const simpanan = CACHE.has(kunciData(h.cq)) ? null : await LOKAL.get(kunciLokal(h)); if (no !== NOMOR) return;
+  const simpanan = SELESAI.has(kunciData(h.cq)) && CACHE.has(kunciData(h.cq)) ? null : await LOKAL.get(kunciLokal(h)); if (no !== NOMOR) return;
   const dariSimpan = !!(simpanan && Array.isArray(simpanan.rows) && Date.now() - simpanan.at < UMUR_LOKAL);
   $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
@@ -758,6 +760,7 @@ async function tampil() {
     const baru = await muatLalu(h); if (no !== NOMOR) return;
     if (baru) gambarUlang();
     WAKTU_MUAT = Date.now() - mulaiMuat; infoPeriode(); MEMUAT = false;
+    muatLatar();   // menu lain dimuat di latar belakang supaya langsung siap saat dibuka
   } catch (e) {
     if (no !== NOMOR) return;
     // gagal memperbarui tapi data tersimpan sudah tampil: biarkan tampil dengan keterangan (kecuali sesi/izin berubah)
@@ -832,9 +835,23 @@ async function segarkan() {
     $('#autoInfo').textContent = `Gagal memperbarui, dicoba lagi dalam ${Math.round(jeda / 1000)} detik`;
   }
 }
+// ---- muat data menu lain di LATAR BELAKANG sejak halaman dibuka: berurutan, satu menu sekaligus, menunggu bila halaman aktif sedang memuat ----
+let LATAR = null;
+const URUT_LATAR = ['penawaran', 'pelanggan', 'sample', 'diminta', 'analitik'];
+function muatLatar() {
+  if (LATAR || !st.token || !IZIN) return;
+  LATAR = (async () => {
+    for (const id of URUT_LATAR) {
+      const h = PAGES[id]; if (!h || !bolehMenu(id)) continue;
+      for (let i = 0; i < 600 && (MEMUAT || SEGAR); i++) await new Promise(x => setTimeout(x, 500));   // jangan bersamaan dengan halaman aktif
+      const key = kunciData(h.cq); if (!st.token || CACHE.has(key)) continue;
+      try { const j = await ambil(h.cq); const rows = (h.pilih ? j[h.pilih] : j.rows) || []; if (kunciData(h.cq) === key) LOKAL.set(kunciLokal(h), { rows, at: Date.now() }); } catch {}
+    }
+  })().finally(() => { LATAR = null; });
+}
 async function putaranAuto() {
   if (!document.hidden) await periksaIzin();
-  if (bolehSegar()) { SEGAR = segarkan(); await SEGAR; SEGAR = null; }
+  if (bolehSegar() && !LATAR) { SEGAR = segarkan(); await SEGAR; SEGAR = null; }
   setTimeout(putaranAuto, jeda);
 }
 $('#fAuto').checked = L.get('auto') !== '0';
