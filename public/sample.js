@@ -40,7 +40,7 @@ async function bukaSample(jenis, dok = null) {
   $('#smCatatan').innerHTML = masuk ? 'Sample In dicatat ke Zahir dengan jumlah <b>positif</b> (stok bertambah).'
     : 'Sample Out dicatat ke Zahir dengan jumlah <b>negatif</b> (stok berkurang). Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.';
   $('#smErr').textContent = ''; $('#smBaris').innerHTML = ''; $('#smSimpan').disabled = true;
-  $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = ''; $('#smDeskAwal').textContent = (masuk ? 'Sample In' : 'Sample Out') + ',';
+  $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = ''; $('#smAlasanW').classList.toggle('hide', !dok); $('#smAlasan').value = dok ? 'Revisi dari Dynamic Dashboard' : ''; $('#smDeskAwal').textContent = (masuk ? 'Sample In' : 'Sample Out') + ',';
   $('#dlgSample').showModal();
   try {
     const m = await muatMaster(), b = m.bawaan || {};
@@ -133,13 +133,14 @@ $('#fSample').addEventListener('submit', async e => {
     if (!b.akun) salah.push(`Baris ${i + 1}: pilih akun.`);
     if (!(qtyEfektif(b) > 0)) salah.push(`Baris ${i + 1}: ` + (SM.jenis === 'in' && num(b.qty) < 0 ? 'Sample In tidak boleh negatif; untuk mengurangi stok pakai Sample Out.' : 'jumlah tidak boleh 0.'));
   });
+  if (SM.edit && !$('#smAlasan').value.trim()) salah.push('Alasan perubahan wajib diisi');
   if (salah.length) { $('#smErr').textContent = salah.join('\n'); return; }
   const keluar = SM.jenis === 'out', totalQty = isi.reduce((s, b) => s + qtyEfektif(b), 0), g = $('#smGudang').selectedOptions[0].textContent;
   if (!await ask(SM.edit ? `Simpan perubahan ${SM.edit.nomor || ''} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, gudang ${g}.` : `Simpan ${keluar ? 'Sample Out' : 'Sample In'} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, gudang ${g}.\nStok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}. Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.`)) return;
   SM.kirim = true; $('#smSimpan').disabled = true; $('#smSimpan').textContent = 'Menyimpan…';
   try {
     const r = await api(SM.edit ? '/sample/' + encodeURIComponent(SM.edit.id) : '/sample', { method: SM.edit ? 'PUT' : 'POST', body: JSON.stringify({
-      kunci: SM.kunci, jenis: SM.jenis, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(),
+      kunci: SM.kunci, jenis: SM.jenis, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(), alasan: SM.edit ? $('#smAlasan').value.trim() : undefined,
       gudang: $('#smGudang').value, departemen: $('#smDept').value, proyek: $('#smProyek').value,
       baris: isi.map(b => ({ id: b.id || '', produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan, harga: SM.jenis === 'in' && b.hargaAsli !== undefined && b.hargaAsli !== '' ? hargaMin(b.hargaAsli) : hargaOtomatis(b) })) }) });   // Sample In: harga pokok lama atau HPP produk; Sample Out: tanpa harga
     smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);

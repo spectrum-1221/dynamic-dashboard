@@ -659,3 +659,5 @@ html[data-tema=gelap]{--tn:#0E2A47;--tn-2:#0B223A}
 .f-pop-a{display:flex;gap:6px;justify-content:flex-end}
 .f-aksi .f{flex:0 1 auto}
 .f-aksi .f select{min-width:150px}
+.sm-alasan{display:flex;flex-direction:column;gap:6px;margin:4px 0 0}
+.sm-alasan.hide{display:none}
