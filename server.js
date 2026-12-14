@@ -493,8 +493,52 @@ function payloadSample(b) {
   const p = { date: b.tanggal, description: awal + (tambahan ? ', ' + tambahan : ''), warehouse: gudang, line_items };
   const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
   if (departemen) p.department = departemen; if (proyek) p.project = proyek;
+  p.status = 'draft';   // masuk ke Zahir sebagai Draft, bukan "Awaiting Approval"
+  // baris yang sudah ada di Zahir (saat edit) membawa id-nya supaya diperbarui, bukan ditambah
+  line_items.forEach((o, i) => { const lid = String(baris[i].id || ''); if (UUID.test(lid)) o.id = lid; });
   return p;
 }
+// ---- ubah dokumen sample yang sudah dibuat dari dashboard ----
+const DESK_SAMPLE_S = /^\s*sample\s*(in|out)\b/i;
+const statusDok = d => String(d?.status?.name || d?.status || '');
+async function ambilDokSample(a, izin, id) {
+  if (!UUID.test(String(id || ''))) throw Object.assign(new Error('Id dokumen tidak valid'), { status: 400 });
+  const r = await zfetch(a.url('/api/v2/inventory_adjustments/' + encodeURIComponent(id)), a.headers);
+  if (r.status >= 300) throw Object.assign(new Error(`Dokumen tidak bisa diambil dari Zahir (HTTP ${r.status}): ${pesanZ(r.json) || ''}`.trim()), { status: r.status === 404 ? 404 : 502 });
+  const d = r.json?.data && !r.json.id ? r.json.data : r.json;
+  if (!d || !DESK_SAMPLE_S.test(String(d.description || ''))) throw Object.assign(new Error('Hanya dokumen Sample In / Sample Out yang dibuat dari dashboard yang bisa diubah di sini'), { status: 403 });
+  if (izin.salesman) { const boleh = new Set(izin.salesman.map(String)); if (!boleh.has(String(d.project?.id || '')) && !boleh.has(String(d.project?.name || ''))) throw Object.assign(new Error('Dokumen ini bukan milik proyek Anda'), { status: 403 }); }
+  return d;
+}
+const ringkasDokSample = d => ({
+  id: d.id, nomor: d.number || '', tanggal: String(d.date || '').slice(0, 10), status: statusDok(d), deskripsi: d.description || '',
+  jenis: (d.line_items || []).some(x => x && Number(x.quantity) < 0) ? 'out' : 'in',
+  gudang: d.warehouse?.id || '', departemen: d.department?.id || '', proyek: d.project?.id || '',
+  baris: (d.line_items || []).filter(Boolean).map(x => ({ id: x.id || '', produk: { id: x.product?.id || '', code: x.product?.code || '', name: x.product?.name || '' }, akun: x.account?.id || '',
+    satuan: x.unit?.id || '', satuanNama: x.unit?.name || x.unit?.code || '', qty: Math.abs(Number(x.quantity) || 0), harga: x.unit_cost ?? '' })),
+});
+app.get('/sample/:id', async (req, res) => {
+  const ok = await wajibSample(req, res); if (!ok) return;
+  try { res.json(ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id))); } catch (e) { balasGalat(res, e); }
+});
+app.put('/sample/:id', async (req, res) => {
+  const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
+  try {
+    const lama = await ambilDokSample(a, izin, req.params.id), b = req.body || {}, payload = payloadSample(b);
+    if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
+    const url = a.url('/api/v2/inventory_adjustments/' + encodeURIComponent(lama.id));
+    let r = await zfetch(url, a.headers, 'PUT', payload);
+    if (r.status === 405) r = await zfetch(url, a.headers, 'PATCH', payload);
+    const doc = r.json?.data && !r.json.id ? r.json.data : r.json;
+    if (r.status >= 300) {
+      console.warn(`[sample] ubah gagal (HTTP ${r.status}) oleh ${izin.email || a.user || '-'}:`, JSON.stringify(r.json).slice(0, 500));
+      return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak perubahan (HTTP ${r.status}): ${pesanZ(r.json) || 'tanpa pesan'}` });
+    }
+    console.log(`[sample] ${lama.number || lama.id} diubah oleh ${izin.email || a.user || '-'}`);
+    for (const k of [...RINCIAN.keys()]) if (k.endsWith('|' + lama.id)) RINCIAN.delete(k);   // rincian tersimpan dokumen ini sudah usang
+    res.json({ id: doc?.id || lama.id, nomor: doc?.number || lama.number || '', status: statusDok(doc) });
+  } catch (e) { balasGalat(res, e); }
+});
 app.post('/sample', async (req, res) => {
   const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
   try {
@@ -515,7 +559,7 @@ app.post('/sample', async (req, res) => {
       console.warn(`[sample] gagal (${ep}, HTTP ${r.status}) oleh ${izin.email || a.user || '-'}:`, JSON.stringify(r.json).slice(0, 500));
       return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak (HTTP ${r.status}): ${pesanZ(r.json) || (doc && !doc.id ? 'dokumen tidak dibuat' : 'tanpa pesan')}`, detail: r.json?.error?.detail || undefined });
     }
-    const hasil = { id: doc.id, nomor: doc.number || '', tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
+    const hasil = { id: doc.id, nomor: doc.number || '', status: statusDok(doc), tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
     console.log(`[sample] ${b.jenis === 'in' ? 'Sample In' : 'Sample Out'} ${hasil.nomor} dibuat oleh ${izin.email || a.user || '-'}`);
     if (b.kunci) { SIMPAN_SAMPLE.set(kunci, hasil); if (SIMPAN_SAMPLE.size > 500) SIMPAN_SAMPLE.delete(SIMPAN_SAMPLE.keys().next().value); }
     res.json(hasil);

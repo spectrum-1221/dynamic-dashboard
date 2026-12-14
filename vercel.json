@@ -16,7 +16,8 @@
     { "source": "/auth/:path*", "destination": "/api" },
     { "source": "/laporan/:jenis", "destination": "/api" },
     { "source": "/master/:jenis", "destination": "/api" },
-    { "source": "/sample", "destination": "/api" }
+    { "source": "/sample", "destination": "/api" },
+    { "source": "/sample/:id", "destination": "/api" }
   ],
   "headers": [
     {

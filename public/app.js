@@ -954,6 +954,10 @@ function pgTransfer(all) {
 }
 // Sample In / Sample Out (dokumen Inventory Adjustment yang dibuat dari dashboard)
 const JENIS_S = { in: 'Sample In', out: 'Sample Out' };
+// status dokumen Zahir → label Indonesia
+const STATUS_S = s => { const k = String(s || '').toLowerCase(); return !k ? '—' : /draft/.test(k) ? 'Draft' : /await|wait|pending|menunggu/.test(k) ? 'Menunggu persetujuan' : /approv|setuju/.test(k) ? 'Disetujui' : /reject|tolak/.test(k) ? 'Ditolak' : /void|batal/.test(k) ? 'Batal' : s; };
+const badgeStatusS = s => { const t = STATUS_S(s); return `<span class="st sm-st ${t === 'Draft' ? 'st-draft' : t === 'Disetujui' ? 'st-approved' : t === 'Ditolak' || t === 'Batal' ? 'st-rejected' : t === '—' ? '' : 'st-tunggu'}">${esc(t)}</span>`; };
+const kolEditS = () => IZIN && IZIN.sample ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" title="Ubah transaksi ini">Edit</button>` }] : [];
 const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : 'rejected'}">${JENIS_S[j] || j}</span>`;
 // menu Sample: kartu aksi Sample In / Sample Out + daftar transaksinya (tanpa kartu KPI & grafik)
 const qtyHtml = v => { const n = num(v); return `<b class="qty-${n < 0 ? 'out' : 'in'}">${n > 0 ? '+' : n < 0 ? '−' : ''}${esc(qf(Math.abs(n)))}</b>`; };
@@ -976,10 +980,10 @@ function pgSample(all) {
     laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(g), klik,
       cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK,
         { k: 'brg', label: 'Barang', v: r => r.brg.join(', '), html: r => `${esc(r.brg[0] || '—')}${r.brg.length > 1 ? ` <span class="muted">+${r.brg.length - 1} lainnya</span>` : ''}` },
-        qtyK, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }] });
+        qtyK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
   } else laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(rows), klik,
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK, { k: 'kode_produk', label: 'Kode', cls: 'nw' }, { k: 'nama_produk', label: 'Barang' },
-      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }] });
+      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
   $$('#dSub [data-sj]').forEach(b => b.onclick = () => { VIEW.sampleJ = b.dataset.sj; pgSample(all); });
 }
 function rincianSample(rr) {

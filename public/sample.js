@@ -30,11 +30,13 @@ async function muatMaster() {
   SM.master = m; SM.masterKey = coKey(); return m;
 }
 
-async function bukaSample(jenis) {
+// dok = dokumen dari GET /sample/:id untuk MENGUBAH transaksi; tanpa dok = transaksi baru
+async function bukaSample(jenis, dok = null) {
   if (!IZIN || !IZIN.sample) return toast('Peran Anda tidak memiliki izin input sample');
-  SM = { ...SM, jenis, baris: [], kunci: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), deskOtomatis: true, kirim: false };
+  SM = { ...SM, jenis, edit: dok, baris: [], kunci: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), deskOtomatis: !dok, kirim: false };
   const masuk = jenis === 'in';
-  $('#smJudul').textContent = masuk ? 'Sample In' : 'Sample Out';
+  $('#smJudul').textContent = (dok ? 'Edit ' : '') + (masuk ? 'Sample In' : 'Sample Out') + (dok && dok.nomor ? ' · ' + dok.nomor : '');
+  $('#smSimpan').textContent = dok ? 'Simpan perubahan' : 'Simpan ke Zahir';
   $('#smCatatan').innerHTML = masuk ? 'Sample In dicatat ke Zahir dengan jumlah <b>positif</b> (stok bertambah).'
     : 'Sample Out dicatat ke Zahir dengan jumlah <b>negatif</b> (stok berkurang). Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.';
   $('#smErr').textContent = ''; $('#smBaris').innerHTML = ''; $('#smSimpan').disabled = true;
@@ -42,7 +44,6 @@ async function bukaSample(jenis) {
   $('#dlgSample').showModal();
   try {
     const m = await muatMaster(), b = m.bawaan || {};
-    $('#smSub').textContent = 'Dokumen dibuat di Zahir atas nama akun yang sedang login.';
     $('#smGudang').innerHTML = opsi(m.gudang, pilihAda(m.gudang, smSimpanan.get('gudang'), b.warehouse?.id), '— pilih gudang —');
     $('#smDept').innerHTML = opsi(m.dept, pilihAda(m.dept, smSimpanan.get('dept'), b.department?.id), '— tanpa departemen —');
     // salesman: daftar proyek hanya proyeknya sendiri (disaring server) dan wajib dipilih
@@ -50,7 +51,9 @@ async function bukaSample(jenis) {
       : opsi(m.proyek, pilihAda(m.proyek, smSimpanan.get('proyek'), b.project?.id), '— tanpa proyek —');
     if (IZIN.terbatas && !m.proyek.length) $('#smErr').textContent = 'Proyek Anda tidak ditemukan di Zahir. Hubungi Admin dashboard.';
     if (b.number && !$('#smNomor').value) $('#smNomor').placeholder = 'Otomatis (mis. ' + b.number + ')';
-    deskBawaan(); tambahBaris(); $('#smSimpan').disabled = false;
+    if (dok) isiDariDokumen(m, dok); else { deskBawaan(); tambahBaris(); }
+    $('#smSub').textContent = dok ? `Status di Zahir: ${STATUS_S(dok.status)} · perubahan disimpan ke dokumen yang sama.` : 'Dokumen dibuat di Zahir sebagai Draft, atas nama akun yang sedang login.';
+    $('#smSimpan').disabled = false;
   } catch (e) { $('#smSub').textContent = ''; $('#smErr').textContent = 'Data master tidak bisa diambil: ' + e.message; }
 }
 
@@ -98,6 +101,7 @@ $('#smBaris').addEventListener('input', e => {
 $('#smBaris').addEventListener('change', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
   if (f === 'akun' || f === 'satuan') b[f] = e.target.value;
+  if (f === 'satuan') delete b.hargaAsli;   // satuan berubah: harga pokok lama tidak berlaku lagi
 });
 $('#smBaris').addEventListener('click', e => {
   const h = e.target.closest('[data-hapus]'); if (!h) return;
@@ -146,7 +150,7 @@ $('#dlgSample').addEventListener('cancel', e => { if (!$('#smPanel').hidden) { e
 $('#dlgSample').addEventListener('close', tutupPanel);
 $('.sm-isi').addEventListener('scroll', () => { if (PANEL.inp) bukaPanel(PANEL.inp); });
 function pasangProduk(b, p) {
-  b.produk = p; b.cari = ''; b.satuan = p.units[0]?.id || '';
+  delete b.hargaAsli; b.produk = p; b.cari = ''; b.satuan = p.units[0]?.id || '';
   if (!b.akun && p.persediaan && SM.master.akun.some(a => a.id === p.persediaan)) b.akun = p.persediaan;
   gambarBaris();
   const tr = $(`#smBaris tr[data-i="${SM.baris.indexOf(b)}"]`); if (tr) tr.querySelector('[data-f=qty]').focus();
@@ -168,21 +172,43 @@ $('#fSample').addEventListener('submit', async e => {
   });
   if (salah.length) { $('#smErr').textContent = salah.join('\n'); return; }
   const keluar = SM.jenis === 'out', totalQty = isi.reduce((s, b) => s + qtyEfektif(b), 0), g = $('#smGudang').selectedOptions[0].textContent;
-  if (!await ask(`Simpan ${keluar ? 'Sample Out' : 'Sample In'} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, gudang ${g}.\nStok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}. Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.`)) return;
+  if (!await ask(SM.edit ? `Simpan perubahan ${SM.edit.nomor || ''} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, gudang ${g}.` : `Simpan ${keluar ? 'Sample Out' : 'Sample In'} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, gudang ${g}.\nStok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}. Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.`)) return;
   SM.kirim = true; $('#smSimpan').disabled = true; $('#smSimpan').textContent = 'Menyimpan…';
   try {
-    const r = await api('/sample', { method: 'POST', body: JSON.stringify({
+    const r = await api(SM.edit ? '/sample/' + encodeURIComponent(SM.edit.id) : '/sample', { method: SM.edit ? 'PUT' : 'POST', body: JSON.stringify({
       kunci: SM.kunci, jenis: SM.jenis, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(),
       gudang: $('#smGudang').value, departemen: $('#smDept').value, proyek: $('#smProyek').value,
-      baris: isi.map(b => ({ produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan, harga: hargaOtomatis(b) })) }) });   // Sample In: HPP produk; Sample Out: tanpa harga
+      baris: isi.map(b => ({ id: b.id || '', produk: b.produk.id, akun: b.akun, qty: qtyEfektif(b), satuan: b.satuan, harga: SM.jenis === 'in' && b.hargaAsli !== undefined && b.hargaAsli !== '' ? num(b.hargaAsli) : hargaOtomatis(b) })) }) });   // Sample In: harga pokok lama atau HPP produk; Sample Out: tanpa harga
     smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
-    toast(`${keluar ? 'Sample Out' : 'Sample In'} tersimpan di Zahir${r.nomor ? ': ' + r.nomor : ''}`);
+    toast(SM.edit ? `Perubahan ${r.nomor || SM.edit.nomor || ''} tersimpan di Zahir` : `${keluar ? 'Sample Out' : 'Sample In'} tersimpan di Zahir sebagai Draft${r.nomor ? ': ' + r.nomor : ''}`);
     // riwayat sample diambil ulang supaya dokumen baru langsung terlihat
     for (const k of [...CACHE.keys()]) if (k.includes('|lap:sample|')) CACHE.delete(k);
     if (HAL && HAL.cq === 'lap:sample') tampil();
   } catch (er) {
     $('#smErr').textContent = er.message;
-  } finally { SM.kirim = false; $('#smSimpan').disabled = false; $('#smSimpan').textContent = 'Simpan ke Zahir'; }
+  } finally { SM.kirim = false; $('#smSimpan').disabled = false; $('#smSimpan').textContent = SM.edit ? 'Simpan perubahan' : 'Simpan ke Zahir'; }
 });
+
+// ---- ubah transaksi sample yang sudah ada ----
+function isiDariDokumen(m, dok) {
+  const pastikan = (sel, id, nama) => { if (id && ![...sel.options].some(o => o.value === id)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(id)}">${esc(nama || id)}</option>`); sel.value = id || ''; };
+  pastikan($('#smGudang'), dok.gudang); pastikan($('#smDept'), dok.departemen); pastikan($('#smProyek'), dok.proyek);
+  $('#smTanggal').value = dok.tanggal || ymd(new Date()); $('#smNomor').value = dok.nomor || '';
+  $('#smDesk').value = String(dok.deskripsi || '').replace(/^\s*sample\s*(in|out)\b[\s,.:;-]*/i, '');
+  SM.baris = (dok.baris || []).map(x => {
+    let p = m.produk.find(q => q.id === x.produk.id);
+    if (!p) p = { id: x.produk.id, code: x.produk.code, name: x.produk.name || x.produk.code || '(produk)', units: [], hpp: 0 };
+    if (x.satuan && !p.units.some(u => u.id === x.satuan)) p = { ...p, units: [...p.units, { id: x.satuan, name: x.satuanNama || 'satuan', konversi: 1 }] };
+    return { id: x.id, produk: p, akun: x.akun, qty: String(x.qty), satuan: x.satuan || p.units[0]?.id || '', hargaAsli: x.harga };
+  });
+  if (!SM.baris.length) tambahBaris(); else gambarBaris();
+}
+async function editSample(id) {
+  if (!IZIN || !IZIN.sample) return toast('Peran Anda tidak memiliki izin mengubah sample');
+  try { toast('Mengambil dokumen dari Zahir…'); const dok = await api('/sample/' + encodeURIComponent(id)); await bukaSample(dok.jenis, dok); }
+  catch (e) { toast('Dokumen tidak bisa dibuka: ' + e.message); }
+}
+// tombol Edit di daftar transaksi (fase capture supaya klik baris tidak ikut membuka rincian)
+$('#dBody').addEventListener('click', e => { const b = e.target.closest('[data-sm-edit]'); if (!b) return; e.stopPropagation(); e.preventDefault(); editSample(b.dataset.smEdit); }, true);

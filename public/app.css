@@ -571,3 +571,5 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .bars .tr.tumpuk i:first-child{border-radius:5px 2px 2px 5px}.bars .tr.tumpuk i:last-child{border-radius:2px 5px 5px 2px}.bars .tr.tumpuk i:only-child{border-radius:5px}
 .tumpuk-l li{grid-template-columns:26px 1fr}
 @media (prefers-reduced-motion:reduce){.bars .tr.tumpuk{animation:none}}
+.st-tunggu{background:var(--amber-50);color:var(--amber)}
+.sm-edit{height:28px;padding:0 12px}
