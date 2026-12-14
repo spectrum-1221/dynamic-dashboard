@@ -672,3 +672,7 @@ html[data-tema=gelap]{--tn:#0E2A47;--tn-2:#0B223A}
 .ak-acl th,.ak-acl td{padding-left:8px;padding-right:8px}
 .ak-acl .ak-nama{min-width:110px;width:130px}
 .ak-acl select{min-width:0;width:128px}
+
+.ak-env{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.ak-env ol{margin:6px 0 6px 18px;padding:0}
+.ak-env textarea{width:100%;font:12px/1.4 ui-monospace,Consolas,monospace;resize:vertical;box-sizing:border-box}

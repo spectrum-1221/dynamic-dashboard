@@ -75,7 +75,8 @@ Fitur ini **tidak aktif** sampai `ADMIN_EMAILS` diisi. Setelah aktif, semua peng
 |---|---|
 | `ADMIN_EMAILS` | Email akun Zahir yang menjadi Admin, pisahkan dengan koma |
 | `SESSION_SECRET` | Teks acak minimal 32 karakter. Wajib di Vercel |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Redis (Vercel Marketplace, Upstash). Wajib di Vercel. Di luar Vercel boleh kosong: disimpan di `akses.json` |
+| `AKSES_JSON` | Daftar peran & pengguna **tanpa database**. Atur di Tim & Akses, klik **Salin pengaturan**, tempel ke variabel ini di Vercel, lalu Redeploy. Bila diisi, dipakai mengalahkan Redis. Di Vercel tanpa Redis dan tanpa variabel ini: belum ada pengguna terdaftar (hanya Admin yang bisa masuk) |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Opsional: Redis (Vercel Marketplace, Upstash) agar tombol Simpan langsung berlaku tanpa Redeploy. Di luar Vercel tanpa keduanya: disimpan di `akses.json` |
 | `AKSES_LOGIN_HOSTS` | Disarankan: host Zahir yang dipercaya untuk identitas login, mis. host perusahaan Anda saja |
 | `AKSES_KEY` | Opsional: nama kunci Redis |
 | `RSA_PRIVATE_KEY_B64` | Di Vercel diperlukan agar kunci login sama di semua instance |
@@ -87,6 +88,7 @@ Batasan:
 - Larangan ekspor diterapkan di tampilan; data yang sudah tampil tetap bisa disalin.
 - Data salesman dibatasi menurut proyek pada dokumen (id atau nama proyek); dokumen tanpa proyek tidak terlihat oleh salesman.
 - Jangan menyimpan perubahan dari dua Admin bersamaan; pengecekan versinya tidak atomik.
+- Mode `AKSES_JSON`: perubahan baru berlaku setelah teksnya ditempel di Vercel dan Redeploy. Teks berisi email pengguna, jadi hanya orang yang punya akses ke project Vercel yang bisa melihatnya.
 - Server on-premise dengan domain sendiri perlu didaftarkan di `ZAHIR_ALLOWED_HOSTS` agar menerima client yang dikonfigurasi. Di Vercel, alamat lokal/privat ditolak.
 
 ## Pengaturan (per perusahaan, disimpan di browser)

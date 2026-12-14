@@ -326,11 +326,11 @@ async function wajibAdmin(req, res) {
 }
 app.get('/akses', async (req, res) => {
   if (!await wajibAdmin(req, res)) return;
-  try { res.json({ konfig: await SIMPAN_AKSES.baca(true), admin: AKSES.daftarAdmin(), menu: AKSES.MENU, peranBawaan: AKSES.PERAN_BAWAAN() }); } catch (e) { balasGalat(res, e); }
+  try { res.json({ konfig: await SIMPAN_AKSES.baca(true), mode: AKSES.modeSimpan(), admin: AKSES.daftarAdmin(), menu: AKSES.MENU, peranBawaan: AKSES.PERAN_BAWAAN() }); } catch (e) { balasGalat(res, e); }
 });
 app.post('/akses', async (req, res) => {
   if (!await wajibAdmin(req, res)) return;
-  try { res.json({ konfig: await SIMPAN_AKSES.tulis(req.body && req.body.konfig) }); } catch (e) { balasGalat(res, e); }
+  try { const konfig = await SIMPAN_AKSES.tulis(req.body && req.body.konfig), mode = AKSES.modeSimpan(); res.json(mode === 'env' ? { konfig, mode, teks: JSON.stringify(konfig) } : { konfig, mode }); } catch (e) { balasGalat(res, e); }
 });
 
 // ---------- utilitas data ----------

@@ -88,18 +88,30 @@ async function bukaAkses() {
   const el = $('#aksesIsi');
   if (!IZIN.aktif) {
     el.innerHTML = `<p>Hak akses <b>belum aktif</b>. Saat ini semua pengguna yang bisa login memiliki akses penuh.</p><p>Untuk mengaktifkan, isi variabel lingkungan di server lalu deploy / jalankan ulang:</p>
-      <ul><li><code>ADMIN_EMAILS</code> — email akun Zahir yang menjadi Admin (pisahkan dengan koma)</li><li><code>SESSION_SECRET</code> — teks acak minimal 32 karakter</li><li>Vercel: hubungkan Redis dari Marketplace (<code>KV_REST_API_URL</code>, <code>KV_REST_API_TOKEN</code>)</li><li><code>RSA_PRIVATE_KEY_B64</code> — kunci login yang sama di semua instance Vercel</li></ul>`;
+      <ul><li><code>ADMIN_EMAILS</code> — email akun Zahir yang menjadi Admin (pisahkan dengan koma)</li><li><code>SESSION_SECRET</code> — teks acak minimal 32 karakter</li><li><code>RSA_PRIVATE_KEY_B64</code> — kunci login yang sama di semua instance Vercel</li><li><code>AKSES_LOGIN_HOSTS</code> (disarankan) — alamat server Zahir yang dipakai login</li></ul><p class="muted small">Tanpa database: daftar peran &amp; pengguna diatur di halaman ini lalu disalin ke variabel <code>AKSES_JSON</code> di Vercel.</p>`;
     return;
   }
   if (AK && AK_UBAH) return gambarAkses();   // jangan buang perubahan yang belum disimpan
   el.innerHTML = '<p class="muted">Memuat pengaturan akses…</p>';
-  try { const r = await api('/akses'); AK = r.konfig; AK.admin = r.admin; AK_UBAH = false; gambarAkses(); muatProyek(); }
+  try { const r = await api('/akses'); AK = r.konfig; AK.admin = r.admin; AK.mode = r.mode; AK_TEKS = ''; AK_UBAH = false; gambarAkses(); muatProyek(); }
   catch (e) { el.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 // daftar proyek (= salesman) langsung dari data master Zahir
 async function muatProyek() {
   try { AK_PROYEK = ((await api('/master/proyek')).results || []).sort((a, b) => a.name.localeCompare(b.name, 'id')); gambarAkses(); }
   catch (e) { const el = $('#akInfoProyek'); if (el) el.textContent = 'Daftar proyek tidak bisa diambil dari Zahir: ' + e.message; }
+}
+let AK_TEKS = '';
+// mode env: pengaturan tidak disimpan di server; Admin menyalinnya ke AKSES_JSON di Vercel lalu Redeploy
+function kotakEnv() {
+  if (AK.mode !== 'env') return '';
+  return `<div class="ak-env mt"><p><b>Tanpa database.</b> Pengaturan dibaca dari variabel <code>AKSES_JSON</code> di Vercel, jadi perubahan di halaman ini <b>belum berlaku</b> sampai Anda:</p>
+    <ol><li>Klik <b>Salin pengaturan</b> di bawah.</li><li>Vercel → project → <b>Settings → Environment Variables</b> → buat/edit <code>AKSES_JSON</code>, tempel (Ctrl+V), Save.</li><li><b>Deployments</b> → ⋯ pada deployment teratas → <b>Redeploy</b>.</li></ol>
+    ${AK_TEKS ? `<p class="small">Teks yang disalin (bila tombol salin tidak berhasil, pilih semua teks ini lalu salin manual):</p><textarea id="akTeks" readonly rows="4" aria-label="Teks AKSES_JSON">${esc(AK_TEKS)}</textarea>` : ''}</div>`;
+}
+async function salinTeks(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch { const a = $('#akTeks'); if (!a) return false; a.focus(); a.select(); try { return document.execCommand('copy'); } catch { return false; } }
 }
 const akPeran = id => (AK.peran || []).find(p => p.id === id);
 function gambarAkses() {
@@ -130,7 +142,8 @@ function gambarAkses() {
       <td><select data-i="${i}" data-f="proyek" aria-label="Proyek">${opsiProyek(u)}</select></td>
       <td><button class="btn small" type="button" data-hapus="${i}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Belum ada pengguna terdaftar.</td></tr>'}
     </tbody></table></div><button class="btn small" type="button" data-tambah="1">+ Tambah pengguna</button>
-    <div class="row mt"><button class="btn primary" type="button" id="akSimpan">Simpan perubahan</button><span class="err" id="akErr" role="alert"></span></div>`;
+    ${kotakEnv()}
+    <div class="row mt"><button class="btn primary" type="button" id="akSimpan">${AK.mode === 'env' ? 'Salin pengaturan' : 'Simpan perubahan'}</button><span class="err" id="akErr" role="alert"></span></div>`;
 }
 function idPeranBaru(nama) {
   const dasar = String(nama || 'peran').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'peran';
@@ -163,7 +176,9 @@ function pasangAkses() {
     if (d.tambah) { AK.pengguna.push({ email: '', peran: (akPeran('sales') || AK.peran[AK.peran.length - 1] || {}).id || '', proyek: '', proyekNama: '' }); AK_UBAH = true; gambarAkses(); const inp = $$('#aksesIsi input[data-f=email]'); if (inp.length) inp[inp.length - 1].focus(); return; }
     if (e.target.id === 'akSimpan') {
       e.target.disabled = true; $('#akErr').textContent = '';
-      try { const admin = AK.admin; const r = await api('/akses', { method: 'POST', body: JSON.stringify({ konfig: { versi: AK.versi, peran: AK.peran, pengguna: AK.pengguna } }) }); AK = { ...r.konfig, admin }; AK_UBAH = false; gambarAkses(); toast('Pengaturan akses disimpan'); }
+      try { const admin = AK.admin; const r = await api('/akses', { method: 'POST', body: JSON.stringify({ konfig: { versi: AK.versi, peran: AK.peran, pengguna: AK.pengguna } }) }); const mode = AK.mode; AK = { ...r.konfig, admin, mode };
+        if (r.mode === 'env') { AK_TEKS = r.teks; gambarAkses(); const ok = await salinTeks(r.teks); toast(ok ? 'Tersalin — tempel ke AKSES_JSON di Vercel lalu Redeploy' : 'Salin teks di kotak secara manual'); }
+        else { AK_UBAH = false; gambarAkses(); toast('Pengaturan akses disimpan'); } }
       catch (er) { $('#akErr').textContent = er.message; e.target.disabled = false; }
     }
   });

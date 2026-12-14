@@ -106,7 +106,16 @@ function bacaSesi(sesi, token, now = Date.now()) {
   try { const j = JSON.parse(Buffer.from(isi, 'base64url').toString('utf8')); return j.x > now && j.t === sidik(token) ? { email: j.e, host: j.h } : null; } catch { return null; }
 }
 
-// ---------- penyimpanan: Redis REST (Vercel Marketplace / Upstash) atau file di folder data ----------
+// ---------- penyimpanan: variabel AKSES_JSON (hanya-baca), Redis REST (Vercel Marketplace / Upstash), atau file di folder data ----------
+// env: AKSES_JSON diisi → dipakai (prioritas). Di Vercel tanpa Redis juga mode env (kosong = belum ada pengguna terdaftar).
+const modeSimpan = () => process.env.AKSES_JSON !== undefined ? 'env' : redisCfg() ? 'redis' : process.env.VERCEL ? 'env' : 'file';
+function bacaEnv() {
+  let t = String(process.env.AKSES_JSON || '').trim();
+  if (!t) return null;
+  if (!t.startsWith('{')) { try { t = Buffer.from(t, 'base64').toString('utf8').trim(); } catch { /* biar gagal di bawah */ } }
+  try { JSON.parse(t); } catch { throw galat('AKSES_JSON di server bukan teks pengaturan yang valid — salin ulang dari halaman Tim & Akses', 503); }
+  return t;
+}
 const redisCfg = () => {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
   return url && token ? { url, token } : null;
@@ -124,8 +133,9 @@ function buatPenyimpanan(dirData) {
   let cache = null, kapan = 0;
   async function baca(segar = false) {
     if (!segar && cache && Date.now() - kapan < 15000) return cache;
-    const cfg = redisCfg(); let isi = null;
-    if (cfg) isi = await redis(cfg, ['GET', KUNCI()]);
+    const cfg = redisCfg(), mode = modeSimpan(); let isi = null;
+    if (mode === 'env') isi = bacaEnv();
+    else if (cfg) isi = await redis(cfg, ['GET', KUNCI()]);
     else {
       if (process.env.VERCEL) throw galat('Penyimpanan akses belum diatur: hubungkan Redis (KV_REST_API_URL dan KV_REST_API_TOKEN)', 503);
       try { isi = fs.readFileSync(berkas, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw galat('File akses tidak bisa dibaca: ' + e.message, 503); }
@@ -136,6 +146,8 @@ function buatPenyimpanan(dirData) {
   }
   async function tulis(baru) {
     const lama = await baca(true), c = rapikan(baru);
+    // mode env: tidak disimpan di server — hasilnya disalin Admin ke AKSES_JSON di Vercel lalu Redeploy
+    if (modeSimpan() === 'env') { c.versi = lama.versi + 1; return c; }
     if (c.versi !== lama.versi) throw galat('Konfigurasi sudah diubah dari tempat lain. Muat ulang halaman lalu simpan lagi.', 409);
     c.versi = lama.versi + 1;
     const cfg = redisCfg(), isi = JSON.stringify(c);
@@ -161,4 +173,4 @@ function domainInduk(h) {
   return p.slice(-n).join('.');
 }
 
-module.exports = { redisCfg, redis, MENU, CAKUPAN, BAWAAN, PERAN_BAWAAN, aktif, daftarAdmin, normEmail, rapikan, izinUntuk, bolehLaporan, saringBaris, buatSesi, bacaSesi, buatPenyimpanan, isLocalHost, domainInduk };
+module.exports = { modeSimpan, redisCfg, redis, MENU, CAKUPAN, BAWAAN, PERAN_BAWAAN, aktif, daftarAdmin, normEmail, rapikan, izinUntuk, bolehLaporan, saringBaris, buatSesi, bacaSesi, buatPenyimpanan, isLocalHost, domainInduk };
