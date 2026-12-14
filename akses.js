@@ -134,4 +134,4 @@ function domainInduk(h) {
   return p.slice(-n).join('.');
 }
 
-module.exports = { MENU, CAKUPAN, BAWAAN, aktif, daftarAdmin, normEmail, rapikan, izinUntuk, bolehLaporan, saringBaris, buatSesi, bacaSesi, buatPenyimpanan, isLocalHost, domainInduk };
+module.exports = { redisCfg, redis, MENU, CAKUPAN, BAWAAN, aktif, daftarAdmin, normEmail, rapikan, izinUntuk, bolehLaporan, saringBaris, buatSesi, bacaSesi, buatPenyimpanan, isLocalHost, domainInduk };

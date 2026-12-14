@@ -175,31 +175,56 @@ const adaRincian = r => Array.isArray(r?.line_items) && r.line_items.some(x => x
 const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, unit_cost: x.unit_cost, warehouse: x.warehouse && { id: x.warehouse.id, name: x.warehouse.name }, discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
   description: x.description, project: x.project && { id: x.project.id, name: x.project.name }, department: x.department && { id: x.department.id, name: x.department.name },
   product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, category: x.product.category && { name: x.product.category.name } } });
-async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now }) {
-  const mulai = jam(), info = { perlu: 0, terambil: 0, kurang: 0, galat: '' }, belum = new Set(), out = [];
-  let berhenti = false, gagalBeruntun = 0;
+// Rincian diambil PARALEL TERBATAS (bawaan 4 sekaligus). Bila Zahir menolak / memutus koneksi (429, 5xx, galat jaringan),
+// jumlah paralel langsung turun ke 1 dan dokumen itu dicoba lagi — jadi tidak pernah lebih buruk dari cara berurutan.
+// luar (opsional): simpanan bersama lintas server (Redis) { ambil(kunci[]) → Map, simpan([[kunci, nilai]]) }.
+const ringkasDetail = j => ({ line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: j.warehouse && { id: j.warehouse.id, name: j.warehouse.name }, created: j.created && { user: j.created.user && { name: j.created.user.name } } });
+async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now, paralel = 4, luar = null }) {
+  const mulai = jam(), info = { perlu: 0, terambil: 0, kurang: 0, galat: '', dariSimpanan: 0 }, belum = new Set(), hasil = new Map();
+  const capOf = rec => String(rec.updated?.time || rec.updated_at || '');
+  const masihBaru = (ada, cap) => ada && ada.cap === cap && jam() - ada.at < (cap ? 6 * 3600 * 1000 : 60000);   // tanpa cap waktu perubahan: hanya sebentar
+  const perlu = [];
   for (const rec of catatan) {
-    if (!rec || adaRincian(rec) || !rec.id) { out.push(rec); continue; }
+    if (!rec || adaRincian(rec) || !rec.id) continue;
     info.perlu++;
-    const k = kunci + '|' + rec.id, cap = String(rec.updated?.time || rec.updated_at || ''), ada = simpanan.get(k);
-    // tanpa cap waktu perubahan, simpanan hanya dipakai sebentar agar suntingan tetap terbaca
-    let d = ada && ada.cap === cap && jam() - ada.at < (cap ? 6 * 3600 * 1000 : 60000) ? ada.d : null;
-    if (!d && !berhenti && jam() - mulai < batasMs) {
-      try {
-        const r = await ambil(rec.id), j = r.json?.line_items ? r.json : r.json?.data;
-        if (r.status < 300 && adaRincian(j)) {
-          d = { line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: j.warehouse && { id: j.warehouse.id, name: j.warehouse.name }, created: j.created && { user: j.created.user && { name: j.created.user.name } } };
-          simpanan.delete(k); simpanan.set(k, { cap, at: jam(), d }); gagalBeruntun = 0;
-          if (simpanan.size > 20000) simpanan.delete(simpanan.keys().next().value);
-        } else {
-          info.galat = r.status < 300 ? 'detail tidak memuat line_items' : 'HTTP ' + r.status;
-          if (r.status === 401 || r.status === 403 || ++gagalBeruntun >= 3) berhenti = true;
-        }
-      } catch (e) { info.galat = e.message; if (++gagalBeruntun >= 3) berhenti = true; }
-    }
-    if (d) { info.terambil++; out.push({ ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department, warehouse: rec.warehouse || d.warehouse, created: rec.created || d.created }); }
-    else { info.kurang++; belum.add(String(rec.number || '')); out.push(rec); }
+    const k = kunci + '|' + rec.id, ada = simpanan.get(k);
+    if (masihBaru(ada, capOf(rec))) hasil.set(rec.id, ada.d); else perlu.push(rec);
   }
+  // simpanan bersama (Redis): hanya dokumen yang punya cap waktu perubahan, supaya suntingan tidak pernah terlewat
+  if (luar && perlu.length) {
+    try {
+      const dariLuar = await luar.ambil(perlu.filter(r => capOf(r)).map(r => kunci + '|' + r.id + '|' + capOf(r)));
+      for (let n = perlu.length - 1; n >= 0; n--) { const r = perlu[n], v = capOf(r) && dariLuar.get(kunci + '|' + r.id + '|' + capOf(r)); if (v) { hasil.set(r.id, v); simpanan.set(kunci + '|' + r.id, { cap: capOf(r), at: jam(), d: v }); perlu.splice(n, 1); info.dariSimpanan++; } }
+    } catch (e) { info.galat = 'simpanan: ' + e.message; }
+  }
+  const antre = [...perlu], baru = [];
+  let berhenti = false, gagalBeruntun = 0, lebar = Math.max(1, paralel); const cobaUlang = new Map();
+  const pekerja = async no => {
+    while (antre.length && !berhenti && no < lebar && jam() - mulai < batasMs) {
+      const rec = antre.shift(); let r = null, j = null;
+      try { r = await ambil(rec.id); j = r.json?.line_items ? r.json : r.json?.data; }
+      // ditolak / koneksi putus: turunkan ke berurutan dan coba lagi dokumen ini (maks. 2 kali) — termasuk yang ditolak bersamaan
+      catch (e) { info.galat = e.message; lebar = 1; if ((cobaUlang.get(rec.id) || 0) < 2) { cobaUlang.set(rec.id, (cobaUlang.get(rec.id) || 0) + 1); antre.unshift(rec); continue; } if (++gagalBeruntun >= 3) berhenti = true; continue; }
+      if (r.status < 300 && adaRincian(j)) {
+        const d = ringkasDetail(j), k = kunci + '|' + rec.id;
+        hasil.set(rec.id, d); simpanan.delete(k); simpanan.set(k, { cap: capOf(rec), at: jam(), d }); gagalBeruntun = 0;
+        if (simpanan.size > 20000) simpanan.delete(simpanan.keys().next().value);
+        if (capOf(rec)) baru.push([kunci + '|' + rec.id + '|' + capOf(rec), d]);
+      } else if ((r.status === 429 || r.status >= 500) && (cobaUlang.get(rec.id) || 0) < 2) { lebar = 1; cobaUlang.set(rec.id, (cobaUlang.get(rec.id) || 0) + 1); antre.unshift(rec); info.galat = 'HTTP ' + r.status + ' (diturunkan ke berurutan)'; }
+      else {
+        info.galat = r.status < 300 ? 'detail tidak memuat line_items' : 'HTTP ' + r.status;
+        if (r.status === 401 || r.status === 403 || ++gagalBeruntun >= 3) berhenti = true;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(lebar, Math.max(1, antre.length)) }, (_, n) => pekerja(n)));
+  if (luar && baru.length) { try { await luar.simpan(baru); } catch (e) { info.galat = 'simpanan: ' + e.message; } }
+  const out = catatan.map(rec => {
+    if (!rec || adaRincian(rec) || !rec.id) return rec;
+    const d = hasil.get(rec.id);
+    if (d) { info.terambil++; return { ...rec, line_items: d.line_items, subtotal: rec.subtotal ?? d.subtotal, employees: rec.employees?.length ? rec.employees : d.employees, project: rec.project || d.project, department: rec.department || d.department, warehouse: rec.warehouse || d.warehouse, created: rec.created || d.created }; }
+    info.kurang++; belum.add(String(rec.number || '')); return rec;
+  });
   return { catatan: out, info, belum };
 }
 const listOf = j => { const a = Array.isArray(j) ? j : (j && (j.results ?? j.data ?? j.items ?? j.rows)); if (Array.isArray(a)) return a; if (a && typeof a === 'object') { for (const v of Object.values(a)) if (Array.isArray(v)) return v; } return []; };

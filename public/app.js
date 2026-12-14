@@ -330,24 +330,36 @@ async function ambilLap(jenis, dari, sampai, { cepat = false, segar = false, pak
   const url = (j, c) => `/laporan/${j}?dari=${dari}&sampai=${sampai}${c ? '&cepat=1' : ''}${segar ? '&segar=1' : ''}`;
   if (jenis !== 'analitik') return api(url(jenis, cepat));
   // penjualan tidak punya tahap cepat; hasilnya dipakai ulang antar tahap lewat 'pakai'
-  const kj = dari + '|' + sampai, pen = await api(url('penawaran', cepat)), jual = (!segar && pakai?.get(kj)) || await api(url('penjualan'));
-  if (pakai) pakai.set(kj, jual);
+  // penjualan yang sudah diambil untuk rentang yang MENCAKUP rentang ini dipakai ulang (disaring tanggalnya), tidak diambil lagi
+  const dalam = x => x.tanggal >= dari && x.tanggal <= sampai, lama = !segar && pakai && [...pakai.values()].find(p => p.dari <= dari && p.sampai >= sampai);
+  const pen = await api(url('penawaran', cepat)), jual = lama ? { ...lama.j, rows: (lama.j.rows || []).filter(dalam), baris: (lama.j.baris || []).filter(dalam) } : await api(url('penjualan'));
+  if (pakai && !lama) pakai.set(dari + '|' + sampai, { dari, sampai, j: jual });
   const tandai = (rr, s) => (rr || []).map(r => ({ ...r, sumber: s, transaction_id: r.transaction_id ? s + ':' + r.transaction_id : '' }));
   return { rows: [...tandai(pen.rows, 'pen'), ...tandai(jual.baris, 'jual')] };
 }
 // cepat=true (hanya untuk laporan yang butuh rincian per dokumen): tahap 1 mengambil DAFTAR dokumen semua bulan lebih dulu, sehingga angka utama
 // tampil jauh lebih cepat; tahap 2 melengkapi rincian (qty) bulan demi bulan, bulan berjalan dulu. Hasil akhirnya sama dengan pengambilan biasa.
 // Permintaan ke Zahir tetap berurutan. Bulan pertama selalu mengambil daftar terbaru; bulan berikutnya boleh memakai simpanan server.
+// kelompokkan bulan (urutan bulan berjalan dulu) menjadi potongan n bulan berurutan → lebih sedikit permintaan, tetap bertahap
+function potongBulan(daftar, n) {
+  const urutWaktu = [...daftar].sort((a, b) => a.dari.localeCompare(b.dari)), kelompok = [];
+  for (let i = urutWaktu.length; i > 0; i -= n) { const g = urutWaktu.slice(Math.max(0, i - n), i); kelompok.push({ dari: g[0].dari, sampai: g[g.length - 1].sampai }); }
+  return kelompok;   // potongan terbaru lebih dulu
+}
 async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal, cepat = false } = {}) {
   const daftar = urutanBulan(dari, sampai), pakai = new Map(); let awal = [], segar = true;
   const cek = () => { if (batal && batal()) throw new Error('Pengambilan dibatalkan'); };
-  if (cepat) {
-    for (const r of daftar) { cek(); awal.push({ r, j: await ambilLap(jenis, r.dari, r.sampai, { cepat: true, segar, pakai }) }); segar = false; if (kemajuan) kemajuan(satukan(awal), awal.length, daftar.length, 'daftar'); }
-  }
-  const bagian = [];
-  for (const r of daftar) {
+  // tahap 1 (cepat): daftar dokumen SELURUH periode dalam SATU permintaan → angka utama langsung tampil
+  if (cepat) { cek(); awal = [{ r: { dari, sampai }, j: await ambilLap(jenis, dari, sampai, { cepat: true, segar: true, pakai }) }]; segar = false; if (kemajuan) kemajuan(satukan(awal), 1, 1, 'daftar'); }
+  // tahap 2: per 3 bulan (bulan berjalan dulu); rincian di server diambil paralel terbatas
+  const potongan = potongBulan(daftar, cepat ? 3 : 2), bagian = [];
+  for (const r of potongan) {
     cek(); bagian.push({ r, j: await ambilLap(jenis, r.dari, r.sampai, { segar, pakai }) }); segar = false;
-    if (kemajuan && bagian.length < daftar.length) kemajuan(satukan([...bagian, ...awal.slice(bagian.length)]), bagian.length, daftar.length, cepat ? 'rincian' : 'bulan');
+    if (kemajuan && bagian.length < potongan.length) {
+      // gabungkan potongan yang sudah lengkap dengan data tahap 1 untuk bulan yang belum (supaya angka tidak turun naik)
+      const sudah = bagian.map(b => b.r), sisaAwal = cepat ? [{ r: { dari: '0', sampai: '0' }, j: { ...awal[0].j, rows: (awal[0].j.rows || []).filter(x => !sudah.some(s => x.tanggal >= s.dari && x.tanggal <= s.sampai)), baris: awal[0].j.baris && awal[0].j.baris.filter(x => !sudah.some(s => x.tanggal >= s.dari && x.tanggal <= s.sampai)) } }] : [];
+      kemajuan(satukan([...bagian, ...sisaAwal]), bagian.length, potongan.length, cepat ? 'rincian' : 'bulan');
+    }
   }
   return satukan(bagian);
 }
@@ -702,7 +714,7 @@ async function tampil() {
   const kemajuan = (sementara, n, total, tahap) => {
     if (no !== NOMOR) return;
     const rows = (h.pilih ? sementara[h.pilih] : sementara.rows) || [];
-    const info = tahap === 'daftar' ? `Mengambil daftar dokumen ${n} dari ${total} bulan` : tahap === 'rincian' ? `Melengkapi rincian (qty) ${n} dari ${total} bulan` : `Memuat ${n} dari ${total} bulan`;
+    const info = tahap === 'daftar' ? 'Mengambil daftar dokumen' : tahap === 'rincian' ? `Melengkapi rincian (qty) ${n} dari ${total} bagian` : `Memuat ${n} dari ${total} bagian`;
     const judul = $('#kpis .load .kl'); if (judul && !digambar) judul.textContent = info + '…';
     // gambar saat data pertama masuk, lalu paling sering tiap 1,5 detik
     if (rows.length && Date.now() - digambar >= 1500) { digambar = Date.now(); SEBAGIAN = true; pasangData(h, rows); }

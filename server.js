@@ -348,6 +348,25 @@ function bulanan(d1, d2) { const out = []; let a = new Date(d1 + 'T00:00:00Z'); 
 // ---------- laporan API Zahir (penawaran & pindah gudang) ----------
 // Diambil per bulan, semua halaman. Parameter period dicoba berurutan (BELUM TERVERIFIKASI nilai mana yang diterima tiap laporan); yang berhasil diingat per server.
 const PERIOD_OK = new Map(), RINCIAN = new Map();
+// berapa rincian dokumen diambil bersamaan (turun otomatis ke 1 bila Zahir menolak). ZAHIR_PARALEL=1 = berurutan seperti dulu.
+const PARALEL_RINCI = Math.min(8, Math.max(1, Number(process.env.ZAHIR_PARALEL) || 4));
+// rincian dokumen juga disimpan di Redis (bila tersambung, mis. Vercel KV) supaya instance server lain / kunjungan berikutnya tidak mengambil ulang.
+// Kunci memuat cap waktu perubahan dokumen, jadi dokumen yang diedit selalu diambil ulang. Disimpan 14 hari.
+const SIMPAN_RINCI = AKSES.redisCfg() ? {
+  async ambil(kunci) {
+    const out = new Map(), cfg = AKSES.redisCfg(), k2 = kunci.map(k => 'dd:rinci:' + idOf(k));
+    for (let i = 0; i < k2.length; i += 200) { const v = await AKSES.redis(cfg, ['MGET', ...k2.slice(i, i + 200)]); (v || []).forEach((x, n) => { if (x) { try { out.set(kunci[i + n], JSON.parse(x)); } catch {} } }); }
+    return out;
+  },
+  async simpan(pasangan) {
+    const cfg = AKSES.redisCfg();
+    for (let i = 0; i < pasangan.length; i += 100) {
+      const kirim = pasangan.slice(i, i + 100).map(([k, v]) => ['SET', 'dd:rinci:' + idOf(k), JSON.stringify(v), 'EX', '1209600']);
+      const r = await fetch(cfg.url.replace(/\/+$/, '') + '/pipeline', { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.token, 'Content-Type': 'application/json' }, body: JSON.stringify(kirim), signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error('Redis HTTP ' + r.status);
+    }
+  },
+} : null;
 // Bila API mengabaikan filter tanggal, tiap bulan menerima SELURUH daftar yang sama. Setelah ketahuan (dua bulan berbeda mengembalikan daftar identik),
 // daftar disimpan sebentar dan dipakai untuk bulan lain, jadi tidak diunduh ulang 12x. Hasil akhirnya sama persis (disaring lagi per periode).
 const AWAL_DAFTAR = new Map(), DAFTAR = new Map(), UMUR_DAFTAR = 60 * 1000, UMUR_TANDA = 6 * 3600 * 1000;
@@ -400,12 +419,14 @@ app.get('/laporan/:jenis', async (req, res) => {
   // cepat=1: hanya daftar dokumen (rincian yang sudah tersimpan tetap dipakai; sisanya ditandai qty belum termuat). segar=1: lewati simpanan daftar.
   const cepat = req.query.cepat === '1', segar = req.query.segar === '1', t0 = Date.now(); let tDaftar = 0, tRincian = 0;
   try {
-    const bagian = []; for (const [x, y] of bulanan(d1, d2)) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y, { segar }) });
+    // daftar per bulan; laporan yang filter tanggalnya tidak pasti (penawaran, sample) diambil SEKALI untuk seluruh periode lalu disaring di sini
+    const potong = LAP.LAPORAN[jenis].saringUlang ? [[d1, d2]] : bulanan(d1, d2);
+    const bagian = []; for (const [x, y] of potong) bagian.push({ dari: x, sampai: y, catatan: await lapHalaman(a, jenis, x, y, { segar }) });
     tDaftar = Date.now() - t0;
     let mentah = LAP.LAPORAN[jenis].saringUlang ? LAP.saringPeriode(bagian) : bagian.flatMap(b => b.catatan), rinci = null;
     if (LAP.LAPORAN[jenis].saringDok) mentah = mentah.filter(LAP.LAPORAN[jenis].saringDok);   // mis. hanya dokumen Sample In/Out, sebelum rincian diambil
     if (LAP.LAPORAN[jenis].rincianPerDokumen) {
-      rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
+      rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(LAP.LAPORAN[jenis].ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, luar: SIMPAN_RINCI, paralel: PARALEL_RINCI, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
       mentah = rinci.catatan; tRincian = Date.now() - t0 - tDaftar;
     }
     if (jenis === 'sample') {
