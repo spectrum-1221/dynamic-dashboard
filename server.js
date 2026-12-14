@@ -162,7 +162,7 @@ const SIMPAN_AKSES = AKSES.buatPenyimpanan(DATA_DIR);
 const sesiDari = (req, token) => { const s = AKSES.bacaSesi(req.get('x-zahir-sesi'), token); return s && hostIdentitas(s.host) ? s : null; };
 // izin pengguna dari permintaan ini; manajemen akses mati → semua boleh. Gagal membaca penyimpanan → ditolak (kecuali Admin).
 async function izinDari(req, token) {
-  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, sample: true, salesman: null };
+  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, sample: true, sampleEdit: true, salesman: null };
   const s = sesiDari(req, token);
   if (!s) throw Object.assign(new Error('Sesi akses tidak berlaku — silakan login ulang'), { status: 401 });
   const admin = AKSES.daftarAdmin().includes(s.email);
@@ -316,7 +316,7 @@ app.get('/sesi', async (req, res) => { const a = await requireAuth(req, res); if
 const balasGalat = (res, e) => res.status(e.status || 500).json({ error: e.message });
 app.get('/akses/saya', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
-  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, sample: !!i.sample, terbatas: !!i.salesman, proyekNama: i.proyekNama || '' }); }
+  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, sample: !!i.sample, sampleEdit: !!i.sampleEdit, terbatas: !!i.salesman, proyekNama: i.proyekNama || '' }); }
   catch (e) { balasGalat(res, e); }
 });
 async function wajibAdmin(req, res) {
@@ -326,7 +326,7 @@ async function wajibAdmin(req, res) {
 }
 app.get('/akses', async (req, res) => {
   if (!await wajibAdmin(req, res)) return;
-  try { res.json({ konfig: await SIMPAN_AKSES.baca(true), admin: AKSES.daftarAdmin(), menu: AKSES.MENU }); } catch (e) { balasGalat(res, e); }
+  try { res.json({ konfig: await SIMPAN_AKSES.baca(true), admin: AKSES.daftarAdmin(), menu: AKSES.MENU, peranBawaan: AKSES.PERAN_BAWAAN() }); } catch (e) { balasGalat(res, e); }
 });
 app.post('/akses', async (req, res) => {
   if (!await wajibAdmin(req, res)) return;
@@ -448,9 +448,14 @@ app.get('/laporan/:jenis', async (req, res) => {
 // ---------- input Sample In / Sample Out (Inventory Adjustment Zahir) ----------
 // Satu-satunya bagian dashboard yang MENULIS ke Zahir. Dokumen dibuat atas nama akun Zahir yang sedang login,
 // jadi hak akses akun itu di Zahir tetap berlaku. Sample In = qty positif, Sample Out = qty negatif.
-async function wajibSample(req, res) {
+// perlu: 'input' (buat dokumen baru), 'edit' (ubah dokumen), 'salah-satu' (data master untuk form)
+async function wajibSample(req, res, perlu = 'input') {
   const a = await requireAuth(req, res); if (!a) return null;
-  try { const i = await izinDari(req, a.token); if (!i.sample) throw Object.assign(new Error('Peran Anda tidak memiliki izin input sample'), { status: 403 }); return { a, izin: i }; }
+  try {
+    const i = await izinDari(req, a.token), boleh = perlu === 'input' ? i.sample : perlu === 'edit' ? i.sampleEdit : (i.sample || i.sampleEdit || i.admin);   // admin: daftar proyek untuk halaman Tim & Akses
+    if (!boleh) throw Object.assign(new Error(perlu === 'edit' ? 'Peran Anda tidak memiliki izin mengubah sample' : 'Peran Anda tidak memiliki izin input sample'), { status: 403 });
+    return { a, izin: i };
+  }
   catch (e) { balasGalat(res, e); return null; }
 }
 const MASTER = {
@@ -468,7 +473,7 @@ const ringkasMaster = (jenis, x) => {
   return o;
 };
 app.get('/master/:jenis', async (req, res) => {
-  const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
+  const ok = await wajibSample(req, res, 'salah-satu'); if (!ok) return; const { a, izin } = ok;
   const jenis = req.params.jenis;
   try {
     if (jenis === 'bawaan') { const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers); return res.status(r.status < 300 ? 200 : r.status).json(r.status < 300 ? (r.json?.data || r.json) : { error: pesanZ(r.json) || 'HTTP ' + r.status }); }
@@ -540,11 +545,11 @@ const ringkasDokSample = d => ({
     satuan: x.unit?.id || '', satuanNama: x.unit?.name || x.unit?.code || '', qty: Math.abs(Number(x.quantity) || 0), harga: x.unit_cost ?? '' })),
 });
 app.get('/sample/:id', async (req, res) => {
-  const ok = await wajibSample(req, res); if (!ok) return;
+  const ok = await wajibSample(req, res, 'edit'); if (!ok) return;
   try { res.json(ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id))); } catch (e) { balasGalat(res, e); }
 });
 app.put('/sample/:id', async (req, res) => {
-  const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
+  const ok = await wajibSample(req, res, 'edit'); if (!ok) return; const { a, izin } = ok;
   try {
     const lama = await ambilDokSample(a, izin, req.params.id), b = req.body || {}, payload = payloadSample(b);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });

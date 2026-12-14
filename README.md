@@ -61,9 +61,13 @@ Variabel lingkungan:
 
 ## Tim & Akses
 
-Hak akses sederhana, dua peran tetap:
-- **Admin** (email di `ADMIN_EMAILS`): semua menu dan semua data, termasuk Analitik, Barang Diminta, dan Tim & Akses.
-- **Salesman**: didaftarkan Admin di menu Tim & Akses (email akun Zahir + proyek Zahir-nya). Hanya menu Penawaran Harga, Top Pelanggan, Top Barang, dan Sample; hanya data proyeknya sendiri; boleh input Sample In/Out untuk proyeknya; boleh ekspor dan cetak.
+Hak akses per **peran** (ACL), diatur Admin di menu Tim & Akses:
+- Tiap peran menentukan menu yang boleh dibuka, cakupan data (**Semua** atau **Proyek sendiri**), serta izin ekspor & cetak, input sample, edit sample, dan kelola akses.
+- Peran bawaan: **Admin** (semua menu, semua data, semua izin), **Manajer** (semua menu, semua data, tanpa input/edit sample dan tanpa kelola akses), **Salesman** (hanya menu Sample, hanya data proyeknya sendiri, boleh input & edit sample). Peran bisa diubah, ditambah, atau dihapus (bila tidak dipakai).
+- Tiap pengguna = email akun Zahir + satu peran (+ proyek Zahir-nya bila perannya "Proyek sendiri").
+- Email di `ADMIN_EMAILS` selalu Admin penuh, apa pun isi pengaturan.
+- Pengaturan versi lama (tanpa peran) otomatis memakai peran bawaan; penggunanya menjadi Salesman.
+- Pembatasan menu, data, dan sample juga diperiksa di server, bukan hanya disembunyikan di tampilan.
 
 Fitur ini **tidak aktif** sampai `ADMIN_EMAILS` diisi. Setelah aktif, semua pengguna harus login ulang, dan email yang belum didaftarkan Admin tidak bisa membuka data.
 

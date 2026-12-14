@@ -171,7 +171,7 @@ function isiDariDokumen(m, dok) {
   hiasPilih();
 }
 async function editSample(id) {
-  if (!IZIN || !IZIN.sample) return toast('Peran Anda tidak memiliki izin mengubah sample');
+  if (!IZIN || !IZIN.sampleEdit) return toast('Peran Anda tidak memiliki izin mengubah sample');
   try { toast('Mengambil dokumen dari Zahir…'); const dok = await api('/sample/' + encodeURIComponent(id)); await bukaSample(dok.jenis, dok); }
   catch (e) { toast('Dokumen tidak bisa dibuka: ' + e.message); }
 }

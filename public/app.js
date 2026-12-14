@@ -1148,7 +1148,7 @@ const JENIS_S = { in: 'Sample In', out: 'Sample Out' };
 // status dokumen Zahir → label Indonesia
 const STATUS_S = s => { const k = String(s || '').toLowerCase(); return !k ? '—' : /draft/.test(k) ? 'Draft' : /await|wait|pending|menunggu/.test(k) ? 'Menunggu persetujuan' : /approv|setuju/.test(k) ? 'Disetujui' : /reject|tolak/.test(k) ? 'Ditolak' : /void|batal/.test(k) ? 'Batal' : s; };
 const badgeStatusS = s => { const t = STATUS_S(s); return `<span class="st sm-st ${t === 'Draft' ? 'st-draft' : t === 'Disetujui' ? 'st-approved' : t === 'Ditolak' || t === 'Batal' ? 'st-rejected' : t === '—' ? '' : 'st-tunggu'}">${esc(t)}</span>`; };
-const kolEditS = () => IZIN && IZIN.sample ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" title="Ubah transaksi ini">Edit</button>` }] : [];
+const kolEditS = () => IZIN && IZIN.sampleEdit ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" title="Ubah transaksi ini">Edit</button>` }] : [];
 const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : 'rejected'}">${JENIS_S[j] || j}</span>`;
 // menu Sample: kartu aksi Sample In / Sample Out + daftar transaksinya (tanpa kartu KPI & grafik)
 const qtyHtml = v => { const n = num(v); return `<b class="qty-${n < 0 ? 'out' : 'in'}">${n > 0 ? '+' : n < 0 ? '−' : ''}${esc(qf(Math.abs(n)))}</b>`; };
@@ -1165,16 +1165,18 @@ function pgSample(all) {
   const sub = `<span class="sm-chips">${chip('semua', 'Semua')}${chip('in', 'Sample In')}${chip('out', 'Sample Out')}</span><span class="sm-periode">12 bulan terakhir · ${esc(tgl(dari))} – ${esc(tgl(sampai))}</span>`;
   const jenisK = { k: 'jenis', label: 'Jenis', v: r => JENIS_S[r.jenis] || r.jenis, html: r => badgeS(r.jenis), cls: 'nw' };
   const qtyK = { k: 'qty', label: 'Qty', num: true, html: r => qtyHtml(r.qty), fmt: v => (num(v) > 0 ? '+' : '') + qf(v), total: fj !== 'semua' };   // total qty hanya bila In atau Out saja (campuran membingungkan)
+  // nilai = qty × harga pokok (Sample Out: harga pokok diisi Zahir), bertanda sama dengan qty
+  const nilaiK = { k: 'nilai', label: 'Nilai', num: true, fmt: v => num(v) < 0 ? '−' + rp(Math.abs(num(v))) : rp(v), total: fj !== 'semua' };
   const klik = r => rincianSample(all.filter(x => x.transaction_id === r.transaction_id));
   if (mode === 'dok') {
     const g = group(rows, r => r.transaction_id, r => ({ ...r, brg: [], qty: 0, nilai: 0 }), (g, r) => { g.brg.push(r.nama_produk || r.kode_produk); g.qty += num(r.qty); g.nilai += num(r.nilai); });
     laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(g), klik,
       cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK,
         { k: 'brg', label: 'Barang', v: r => r.brg.join(', '), html: r => `${esc(r.brg[0] || '—')}${r.brg.length > 1 ? ` <span class="muted">+${r.brg.length - 1} lainnya</span>` : ''}` },
-        qtyK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
+        qtyK, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
   } else laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(rows), klik,
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK, { k: 'kode_produk', label: 'Kode', cls: 'nw' }, { k: 'nama_produk', label: 'Barang' },
-      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
+      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'harga', label: 'Harga pokok', num: true, fmt: rp }, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang' }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
   $$('#dSub [data-sj]').forEach(b => b.onclick = () => { VIEW.sampleJ = b.dataset.sj; pgSample(all); });
 }
 function rincianSample(rr) {

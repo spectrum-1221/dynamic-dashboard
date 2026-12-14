@@ -80,7 +80,10 @@ function cetakPdf() {
 }
 
 /* ================= TIM & AKSES ================= */
+// Hak akses per peran (ACL): matriks peran × menu & izin, lalu tiap email diberi satu peran.
 let AK = null, AK_PROYEK = [], AK_UBAH = false;
+const AK_MENU = [['analitik', 'Analitik'], ['penawaran', 'Penawaran Harga'], ['pelanggan', 'Top Pelanggan'], ['barang', 'Top Barang'], ['diminta', 'Barang Diminta'], ['sample', 'Sample']];
+const AK_IZIN = [['ekspor', 'Ekspor & cetak'], ['sample', 'Input sample'], ['sampleEdit', 'Edit sample'], ['akses', 'Kelola akses']];
 async function bukaAkses() {
   const el = $('#aksesIsi');
   if (!IZIN.aktif) {
@@ -98,42 +101,69 @@ async function muatProyek() {
   try { AK_PROYEK = ((await api('/master/proyek')).results || []).sort((a, b) => a.name.localeCompare(b.name, 'id')); gambarAkses(); }
   catch (e) { const el = $('#akInfoProyek'); if (el) el.textContent = 'Daftar proyek tidak bisa diambil dari Zahir: ' + e.message; }
 }
+const akPeran = id => (AK.peran || []).find(p => p.id === id);
 function gambarAkses() {
   if (!AK) return;
   const nama = p => (p.code && p.code !== p.name ? p.code + ' · ' : '') + p.name;
   const opsiProyek = u => {
-    const ada = AK_PROYEK.some(p => p.id === u.proyek);
-    return `<option value="">— pilih proyek —</option>` + (u.proyek && !ada ? `<option value="${esc(u.proyek)}" selected>${esc(u.proyekNama || u.proyek)}</option>` : '')
+    const ada = AK_PROYEK.some(p => p.id === u.proyek), p = akPeran(u.peran), perlu = p && p.cakupan === 'sendiri';
+    return `<option value="">${perlu ? '— pilih proyek —' : '— semua proyek —'}</option>` + (u.proyek && !ada ? `<option value="${esc(u.proyek)}" selected>${esc(u.proyekNama || u.proyek)}</option>` : '')
       + AK_PROYEK.map(p => `<option value="${esc(p.id)}"${p.id === u.proyek ? ' selected' : ''}>${esc(nama(p))}</option>`).join('');
   };
+  const cek = (i, k, v, label) => `<td class="ak-c"><input type="checkbox" data-p="${i}" data-k="${k}"${v ? ' checked' : ''} aria-label="${esc(label)}"></td>`;
+  const pakai = id => AK.pengguna.filter(u => u.peran === id).length;
   $('#aksesIsi').innerHTML = `
-    <div class="ak-peran">
-      <div class="ak-p"><b>Admin</b><span>Semua menu &amp; semua data, termasuk Barang Diminta, Analitik, dan pengaturan ini.</span><small>Ditentukan server (ADMIN_EMAILS): ${AK.admin.map(esc).join(', ')}</small></div>
-      <div class="ak-p"><b>Salesman</b><span>Menu Penawaran Harga, Top Pelanggan, Top Barang, dan Sample — hanya data <b>proyeknya sendiri</b>. Boleh input Sample In/Out untuk proyeknya, ekspor &amp; cetak.</span><small>Didaftarkan di bawah. Email yang tidak terdaftar tidak bisa membuka data.</small></div>
-    </div>
-    <h3 class="mt">Salesman</h3><p class="muted small" id="akInfoProyek">${AK_PROYEK.length ? n0(AK_PROYEK.length) + ' proyek dari Zahir.' : 'Mengambil daftar proyek dari Zahir…'}</p>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Email akun Zahir</th><th>Proyek (salesman)</th><th></th></tr></thead><tbody>
+    <h3>Peran &amp; hak akses</h3>
+    <p class="muted small">Centang menu dan izin untuk tiap peran. <b>Data</b> = <i>Semua</i> (semua salesman) atau <i>Proyek sendiri</i> (hanya data proyek/salesman yang dipasang pada pengguna). Email Admin server (${AK.admin.map(esc).join(', ')}) selalu punya akses penuh.</p>
+    <div class="tbl-wrap"><table class="tbl ak-acl"><thead><tr><th>Peran</th>${AK_MENU.map(([, t]) => `<th class="ak-c">${esc(t)}</th>`).join('')}<th>Data</th>${AK_IZIN.map(([, t]) => `<th class="ak-c">${esc(t)}</th>`).join('')}<th class="ak-c">Pengguna</th><th></th></tr></thead><tbody>
+    ${AK.peran.map((p, i) => `<tr><td><input data-p="${i}" data-k="nama" value="${esc(p.nama)}" maxlength="40" aria-label="Nama peran" class="ak-nama"></td>
+      ${AK_MENU.map(([m, t]) => cek(i, 'menu:' + m, p.menu.includes(m), p.nama + ' — ' + t)).join('')}
+      <td><select data-p="${i}" data-k="cakupan" aria-label="Cakupan data"><option value="semua"${p.cakupan === 'semua' ? ' selected' : ''}>Semua</option><option value="sendiri"${p.cakupan === 'sendiri' ? ' selected' : ''}>Proyek sendiri</option></select></td>
+      ${AK_IZIN.map(([k, t]) => cek(i, k, p[k], p.nama + ' — ' + t)).join('')}
+      <td class="ak-c">${n0(pakai(p.id))}</td><td><button class="btn small" type="button" data-hapus-p="${i}"${pakai(p.id) ? ' disabled title="Masih dipakai pengguna"' : ''}>Hapus</button></td></tr>`).join('')}
+    </tbody></table></div><button class="btn small" type="button" data-tambah-p="1">+ Tambah peran</button>
+
+    <h3 class="mt">Pengguna</h3><p class="muted small" id="akInfoProyek">${AK_PROYEK.length ? n0(AK_PROYEK.length) + ' proyek dari Zahir. Proyek wajib dipilih untuk peran dengan data "Proyek sendiri".' : 'Mengambil daftar proyek dari Zahir…'} Email yang tidak terdaftar tidak bisa membuka data.</p>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Email akun Zahir</th><th>Peran</th><th>Proyek (salesman)</th><th></th></tr></thead><tbody>
     ${AK.pengguna.map((u, i) => `<tr><td><input type="email" data-i="${i}" data-f="email" value="${esc(u.email)}" placeholder="nama@perusahaan.com" aria-label="Email"></td>
+      <td><select data-i="${i}" data-f="peran" aria-label="Peran"><option value="">— pilih peran —</option>${AK.peran.map(p => `<option value="${esc(p.id)}"${p.id === u.peran ? ' selected' : ''}>${esc(p.nama)}</option>`).join('')}</select></td>
       <td><select data-i="${i}" data-f="proyek" aria-label="Proyek">${opsiProyek(u)}</select></td>
-      <td><button class="btn small" type="button" data-hapus="${i}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Belum ada salesman terdaftar.</td></tr>'}
-    </tbody></table></div><button class="btn small" type="button" data-tambah="1">+ Tambah salesman</button>
+      <td><button class="btn small" type="button" data-hapus="${i}">Hapus</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Belum ada pengguna terdaftar.</td></tr>'}
+    </tbody></table></div><button class="btn small" type="button" data-tambah="1">+ Tambah pengguna</button>
     <div class="row mt"><button class="btn primary" type="button" id="akSimpan">Simpan perubahan</button><span class="err" id="akErr" role="alert"></span></div>`;
+}
+function idPeranBaru(nama) {
+  const dasar = String(nama || 'peran').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'peran';
+  let id = dasar, n = 2; while (akPeran(id)) id = dasar + '-' + n++; return id;
 }
 function pasangAkses() {
   const el = $('#aksesIsi');
   const ubah = e => {
-    const t = e.target, f = t.dataset.f; if (!f || !AK) return; const u = AK.pengguna[+t.dataset.i]; AK_UBAH = true;
-    if (f === 'proyek') { u.proyek = t.value; u.proyekNama = (AK_PROYEK.find(p => p.id === t.value) || {}).name || ''; } else u[f] = t.value;
+    const t = e.target; if (!AK) return;
+    if (t.dataset.p != null) {
+      const p = AK.peran[+t.dataset.p], k = t.dataset.k; AK_UBAH = true;
+      if (k === 'nama') p.nama = t.value;
+      else if (k === 'cakupan') p.cakupan = t.value;
+      else if (k.startsWith('menu:')) { const m = k.slice(5); p.menu = t.checked ? [...new Set([...p.menu, m])] : p.menu.filter(x => x !== m); if (m === 'sample' && !t.checked) { p.sample = false; p.sampleEdit = false; gambarAkses(); } }
+      else { p[k] = t.checked; if ((k === 'sample' || k === 'sampleEdit') && t.checked && !p.menu.includes('sample')) { p.menu.push('sample'); gambarAkses(); } }
+      if (e.type === 'change' && (k === 'nama' || k === 'cakupan')) gambarAkses();
+      return;
+    }
+    const f = t.dataset.f; if (!f) return; const u = AK.pengguna[+t.dataset.i]; AK_UBAH = true;
+    if (f === 'proyek') { u.proyek = t.value; u.proyekNama = (AK_PROYEK.find(p => p.id === t.value) || {}).name || ''; }
+    else { u[f] = t.value; if (f === 'peran' && e.type === 'change') gambarAkses(); }
   };
   el.addEventListener('input', ubah); el.addEventListener('change', ubah);
   el.addEventListener('click', async e => {
     if (!AK) return;
-    const h = e.target.dataset.hapus;
-    if (h != null) { AK.pengguna.splice(+h, 1); AK_UBAH = true; return gambarAkses(); }
-    if (e.target.dataset.tambah) { AK.pengguna.push({ email: '', proyek: '', proyekNama: '' }); AK_UBAH = true; gambarAkses(); const inp = $$('#aksesIsi input[data-f=email]'); if (inp.length) inp[inp.length - 1].focus(); return; }
+    const d = e.target.dataset;
+    if (d.hapus != null) { AK.pengguna.splice(+d.hapus, 1); AK_UBAH = true; return gambarAkses(); }
+    if (d.hapusP != null) { if (!await ask(`Hapus peran ${AK.peran[+d.hapusP].nama}?`)) return; AK.peran.splice(+d.hapusP, 1); AK_UBAH = true; return gambarAkses(); }
+    if (d.tambahP) { AK.peran.push({ id: idPeranBaru('peran baru'), nama: 'Peran baru ' + (AK.peran.length + 1), menu: ['sample'], cakupan: 'sendiri', ekspor: false, sample: false, sampleEdit: false, akses: false }); AK_UBAH = true; gambarAkses(); const n = $$('#aksesIsi .ak-nama'); if (n.length) { n[n.length - 1].focus(); n[n.length - 1].select(); } return; }
+    if (d.tambah) { AK.pengguna.push({ email: '', peran: (akPeran('sales') || AK.peran[AK.peran.length - 1] || {}).id || '', proyek: '', proyekNama: '' }); AK_UBAH = true; gambarAkses(); const inp = $$('#aksesIsi input[data-f=email]'); if (inp.length) inp[inp.length - 1].focus(); return; }
     if (e.target.id === 'akSimpan') {
       e.target.disabled = true; $('#akErr').textContent = '';
-      try { const admin = AK.admin; const r = await api('/akses', { method: 'POST', body: JSON.stringify({ konfig: { versi: AK.versi, pengguna: AK.pengguna } }) }); AK = { ...r.konfig, admin }; AK_UBAH = false; gambarAkses(); toast('Pengaturan akses disimpan'); }
+      try { const admin = AK.admin; const r = await api('/akses', { method: 'POST', body: JSON.stringify({ konfig: { versi: AK.versi, peran: AK.peran, pengguna: AK.pengguna } }) }); AK = { ...r.konfig, admin }; AK_UBAH = false; gambarAkses(); toast('Pengaturan akses disimpan'); }
       catch (er) { $('#akErr').textContent = er.message; e.target.disabled = false; }
     }
   });
