@@ -548,7 +548,7 @@ app.put('/sample/:id', async (req, res) => {
   try {
     const lama = await ambilDokSample(a, izin, req.params.id), b = req.body || {}, payload = payloadSample(b);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
-    payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Revisi dari Dynamic Dashboard';   // Zahir mewajibkan alasan saat dokumen diubah
+    payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Koreksi';   // Zahir mewajibkan alasan saat dokumen diubah
     const url = a.url('/api/v2/inventory_adjustments/' + encodeURIComponent(lama.id));
     let r = await zfetch(url, a.headers, 'PUT', payload);
     if (r.status === 405) r = await zfetch(url, a.headers, 'PATCH', payload);

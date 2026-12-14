@@ -40,7 +40,7 @@ async function bukaSample(jenis, dok = null) {
   $('#smCatatan').innerHTML = masuk ? 'Sample In dicatat ke Zahir dengan jumlah <b>positif</b> (stok bertambah).'
     : 'Sample Out dicatat ke Zahir dengan jumlah <b>negatif</b> (stok berkurang). Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.';
   $('#smErr').textContent = ''; $('#smBaris').innerHTML = ''; $('#smSimpan').disabled = true;
-  $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = ''; $('#smAlasanW').classList.toggle('hide', !dok); $('#smAlasan').value = dok ? 'Revisi dari Dynamic Dashboard' : ''; $('#smDeskAwal').textContent = (masuk ? 'Sample In' : 'Sample Out') + ',';
+  $('#smTanggal').value = ymd(new Date()); $('#smNomor').value = ''; $('#smDesk').value = ''; $('#smAlasanW').classList.toggle('hide', !dok); $('#smAlasan').value = dok ? 'Koreksi' : ''; $('#smDeskAwal').textContent = (masuk ? 'Sample In' : 'Sample Out') + ',';
   $('#dlgSample').showModal();
   try {
     const m = await muatMaster(), b = m.bawaan || {};
