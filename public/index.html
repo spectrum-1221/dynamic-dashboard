@@ -126,8 +126,14 @@
       <label class="f" id="fSalesW" title="Salesman"><span class="sr">Salesman</span><select id="fSales"><option value="">Semua salesman</option></select></label>
       <label class="f"><span class="sr" id="fAreaLbl">Area</span><select id="fArea"><option value="">Semua area</option></select></label>
       <label class="f hide" id="fGudangW" title="Gudang tujuan"><span class="sr">Gudang</span><select id="fGudang"><option value="">Semua gudang</option></select></label>
+      <div class="f f-satuan hide" id="fSatuanW">
+        <button type="button" class="f-btn" id="fSatuanBtn" aria-haspopup="true" aria-expanded="false" title="Saring satuan barang (seperti filter Excel)">Satuan: semua</button>
+        <div class="f-pop hide" id="fSatuanPop" role="dialog" aria-label="Filter satuan"></div>
+      </div>
       <div class="f-aksi">
-        <button class="btn" id="btnBanding" type="button" aria-pressed="false" title="Tampilkan persen naik/turun dibanding periode sebelumnya yang setara">Bandingkan</button>
+        <button class="btn" id="btnBanding" type="button" aria-pressed="false" title="Tampilkan persen naik/turun dibanding periode pembanding">Bandingkan</button>
+        <label class="f hide" id="fBandW" title="Dibandingkan dengan"><span class="sr">Dibandingkan dengan</span><select id="fBand"></select></label>
+        <label class="f hide" id="fBandKustom" title="Rentang pembanding"><span class="sr">Rentang pembanding</span><span class="dd"><input type="date" id="fBDari" aria-label="Pembanding dari"><input type="date" id="fBSampai" aria-label="Pembanding sampai"></span></label>
         <label class="f-auto" title="Data bulan berjalan diambil tiap 3 detik; seluruh periode tiap 5 menit"><input type="checkbox" id="fAuto" checked><span>Auto 3 dtk</span></label>
         <button class="btn ikon" id="btnMuat" type="button" title="Muat ulang data dari Zahir" aria-label="Muat ulang"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg></button>
       </div>

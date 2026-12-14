@@ -139,6 +139,8 @@ function perDokumen(rows) {
     if (!d) { d = { transaction_id: k, tanggal: r.tanggal, nomor: r.nomor, status: r.status, keterangan: r.keterangan, contact_id: r.customer_id || r.kode_pelanggan || r.nama_pelanggan, kode_pelanggan: r.kode_pelanggan, nama_pelanggan: r.nama_pelanggan,
       salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area, nama_dept: r.nama_dept, qty: 0, jumlah_item: 0, nilai: 0 }; m.set(k, d); }
     d.qty += r.qty; d.jumlah_item++; d.nilai += r.nilai;
+    // barang di dalam penawaran (untuk top barang yang sering ditawarkan & rincian per dokumen)
+    if (r.kode_produk || r.nama_produk) (d.items || (d.items = [])).push({ product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, satuan: r.satuan, qty: r.qty, nilai: r.nilai });
   }
   return [...m.values()];
 }
