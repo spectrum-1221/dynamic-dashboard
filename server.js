@@ -550,14 +550,15 @@ const SIMPAN_SAMPLE = new Map();   // kunci idempoten → hasil, supaya klik gan
 // sumber dokumen Zahir: adj = Inventory Adjustment (Sample In; Sample Out lama), tf = Inventory Transfer / Pindah Gudang (Sample Out),
 // pakai = Inventory Consumption / Pemakaian Barang. Bentuk tf & pakai mengikuti form web Zahir (BELUM diuji ke server Zahir asli).
 const SUMBER_S = { adj: '/api/v2/inventory_adjustments', tf: '/api/v2/inventory_transfers', pakai: '/api/v2/inventory_consumptions' };
-const SUMBER_JENIS = { in: 'adj', out: 'tf', pakai: 'pakai' };
+// Sample Pemakaian dicatat sebagai penyesuaian qty negatif (Inventory Consumption gagal dibuat lewat API Zahir)
+const SUMBER_JENIS = { in: 'adj', out: 'tf', pakai: 'adj' };
 const AWAL_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' };
 const DESK_SAMPLE_X = /^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i;
 function payloadSample(b, sumber = SUMBER_JENIS[b.jenis]) {
   const salah = m => { throw Object.assign(new Error(m), { status: 400 }); };
   const id = (v, apa, wajib = true) => { v = String(v || '').trim(); if (!v) { if (wajib) salah(apa + ' wajib dipilih'); return null; } if (!UUID.test(v)) salah(apa + ' tidak valid'); return { id: v }; };
   if (!['in', 'out', 'pakai'].includes(b.jenis)) salah('Jenis harus Sample In, Sample Out, atau Sample Pemakaian');
-  if (sumber === 'adj' && b.jenis === 'pakai' || sumber === 'tf' && b.jenis !== 'out' || sumber === 'pakai' && b.jenis !== 'pakai' || !SUMBER_S[sumber]) salah('Jenis tidak cocok dengan dokumen');
+  if (sumber === 'tf' && b.jenis !== 'out' || sumber === 'pakai' && b.jenis !== 'pakai' || !SUMBER_S[sumber]) salah('Jenis tidak cocok dengan dokumen');
   if (sumber !== 'adj') return payloadSampleLain(b, sumber, salah, id);
   if (!TGL.test(String(b.tanggal || ''))) salah('Tanggal tidak valid');
   const baris = Array.isArray(b.baris) ? b.baris : []; if (!baris.length) salah('Isi minimal satu barang'); if (baris.length > 200) salah('Terlalu banyak baris (maks. 200)');
@@ -619,7 +620,7 @@ async function ambilDokSample(a, izin, id, sumber = 'adj') {
 }
 const ringkasDokSample = d => ({
   id: d.id, sumber: d._sumber || 'adj', nomor: d.number || '', tanggal: String(d.date || '').slice(0, 10), status: statusDok(d), deskripsi: d.description || '',
-  jenis: d._sumber === 'tf' ? 'out' : d._sumber === 'pakai' ? 'pakai' : (d.line_items || []).some(x => x && Number(x.quantity) < 0) ? 'out' : 'in',
+  jenis: d._sumber === 'tf' ? 'out' : d._sumber === 'pakai' || /^\s*sample\s*pemakaian\b/i.test(String(d.description || '')) ? 'pakai' : (d.line_items || []).some(x => x && Number(x.quantity) < 0) ? 'out' : 'in',
   gudang: (d._sumber === 'tf' ? d.origin_warehouse?.id || d.line_items?.[0]?.origin_warehouse?.id : d.warehouse?.id) || '',
   keGudang: d._sumber === 'tf' ? d.destination_warehouse?.id || d.line_items?.[0]?.destination_warehouse?.id || '' : '',
   keGudangNama: d._sumber === 'tf' ? d.destination_warehouse?.name || d.line_items?.[0]?.destination_warehouse?.name || '' : '',

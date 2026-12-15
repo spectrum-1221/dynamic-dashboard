@@ -16,7 +16,7 @@ const LAPORAN = {
   samplePakai: { ep: '/api/v2/inventory_consumptions', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => /^\s*sample\s*pemakaian\b/i.test(String(r?.description || '')) },
 };
 // deskripsi dokumen buatan form Sample selalu diawali "Sample In", "Sample Out" atau "Sample Pemakaian" (lihat server.js /sample)
-const DESK_SAMPLE = /^\s*sample\s*(in|out)\b/i;
+const DESK_SAMPLE = /^\s*sample\s*(in|out|pemakaian)\b/i;
 
 const normKunci = k => String(k).toLowerCase().replace(/__/g, '.');
 // kunci skalar diratakan; array objek rincian dikembalikan terpisah sebagai "anak".
@@ -248,7 +248,7 @@ function sampleBaris(catatan) {
       // pindah gudang tidak membawa harga pokok: pakai HPP produk bila Zahir menyertakannya di rincian
       const harga = angka(x.unit_cost ?? x.cost ?? x.unit_price) || (sumber !== 'adj' ? angka(x.product?.unit_cogs ?? x.product?.unit_cost) : 0), dept = x.department || d.department || {}, pr = x.project || d.project || {};
       const gd = (sumber === 'tf' ? x.origin_warehouse || d.origin_warehouse : x.warehouse || d.warehouse) || {}, ke = sumber === 'tf' ? x.destination_warehouse || d.destination_warehouse || {} : {};
-      out.push({ transaction_id: String(d.id || d.number || ''), sumber, tanggal: tgl10(d.date), nomor: String(d.number || ''), jenis: sumber === 'tf' ? 'out' : sumber === 'pakai' ? 'pakai' : qty < 0 ? 'out' : 'in', baris: i + 1, ke_gudang: String(ke.name || ''),
+      out.push({ transaction_id: String(d.id || d.number || ''), sumber, tanggal: tgl10(d.date), nomor: String(d.number || ''), jenis: sumber === 'tf' ? 'out' : sumber === 'pakai' || /^\s*sample\s*pemakaian\b/i.test(String(d.description || '')) ? 'pakai' : qty < 0 ? 'out' : 'in', baris: i + 1, ke_gudang: String(ke.name || ''),
         keterangan: String(d.description || ''), status: String(d.status?.name || d.status || ''), dibuat: String(d.created?.user?.name || ''),
         warehouse_id: String(gd.id || gd.name || ''), nama_gudang: String(gd.name || ''), project_id: String(dept.name || ''), nama_area: String(dept.name || ''),
         salesman_id: String(pr.id || pr.name || ''), nama_salesman: String(pr.name || ''),

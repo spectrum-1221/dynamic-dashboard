@@ -62,18 +62,19 @@ function tulisTersedia(b, el) {
 $('#smGudang').addEventListener('change', muatStok);
 $('#smTanggal').addEventListener('change', muatStok);
 
-const NAMA_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' }, SUMBER_BARU = { in: 'adj', out: 'tf', pakai: 'pakai' };
+const NAMA_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' }, SUMBER_BARU = { in: 'adj', out: 'tf', pakai: 'adj' };
 const pakaiAkun = () => SM.sumber === 'adj';          // akun & harga pokok hanya untuk penyesuaian
 const keluarS = () => SM.jenis !== 'in';
 async function bukaSample(jenis, dok = null) {
   if (!IZIN || !IZIN.sample) return toast('Peran Anda tidak memiliki izin input sample');
   const sumber = dok ? dok.sumber || 'adj' : SUMBER_BARU[jenis] || 'adj', tf = sumber === 'tf';
   SM = { ...SM, jenis, sumber, edit: dok, stok: null, baris: [], kunci: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), deskOtomatis: !dok, kirim: false };
-  $('#smJudul').textContent = (dok ? 'Edit ' : '') + NAMA_S[jenis] + (tf ? ' · Pindah Gudang' : sumber === 'pakai' ? ' · Inventory Consumption' : '') + (dok && dok.nomor ? ' · ' + dok.nomor : '');
+  $('#smJudul').textContent = (dok ? 'Edit ' : '') + NAMA_S[jenis] + (tf ? ' · Pindah Gudang' : sumber === 'pakai' ? ' · Inventory Consumption' : jenis === 'pakai' ? ' · Penyesuaian (keluar)' : '') + (dok && dok.nomor ? ' · ' + dok.nomor : '');
   $('#smSimpan').textContent = dok ? 'Simpan perubahan' : 'Simpan ke Zahir';
   $('#smCatatan').innerHTML = jenis === 'in' ? 'Sample In dicatat ke Zahir sebagai penyesuaian dengan jumlah <b>positif</b> (stok bertambah).'
     : tf ? 'Sample Out dicatat ke Zahir sebagai <b>pindah gudang</b>: stok berkurang di gudang asal dan bertambah di gudang tujuan.'
     : sumber === 'pakai' ? 'Sample Pemakaian dicatat ke Zahir sebagai <b>Inventory Consumption</b> (pemakaian barang): stok gudang berkurang.'
+    : jenis === 'pakai' ? 'Sample Pemakaian dicatat ke Zahir sebagai <b>penyesuaian</b> seperti Sample In, tetapi jumlahnya <b>keluar</b> (stok berkurang). Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.'
     : 'Dokumen Sample Out lama (penyesuaian) dicatat dengan jumlah <b>negatif</b>. Isi <b>1</b> atau <b>-1</b>, hasilnya sama: keluar 1.';
   $('#smGudangLbl').textContent = tf ? 'Dari Gudang' : 'Pilih Gudang';
   $('#smKeGudangW').classList.toggle('hide', !tf); $('#smThAkun').classList.toggle('hide', !pakaiAkun());
