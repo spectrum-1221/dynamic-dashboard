@@ -689,8 +689,23 @@ const kunciSatuan = s => String(s || '').trim().toUpperCase() || '(TANPA SATUAN)
 let SATUAN_X = new Set((() => { try { const v = JSON.parse(L.get('satuanX')); return Array.isArray(v) ? v : null; } catch { return null; } })() || ['PCS']);
 let SATUAN_ADA = [];   // [satuan, jumlah baris] pada data halaman ini
 const lolosSatuan = s => !SATUAN_X.has(kunciSatuan(s));
+// daftar departemen & satuan dari data master Zahir, supaya filter menampilkan semuanya (bukan hanya yang ada di data periode ini)
+let MASTER_F = { co: '', dept: [], satuan: [], memuat: false };
+async function muatMasterFilter() {
+  const co = coKey(); if (MASTER_F.co === co || MASTER_F.memuat || !st.token) return;
+  MASTER_F.memuat = true;
+  const ambil = async j => { try { return ((await api('/master/' + j + '?untuk=filter')).results || []).filter(x => x.aktif !== false).map(x => String(x.name || x.code || '').trim()).filter(Boolean); } catch { return []; } };
+  try {
+    const dept = await ambil('departemen'), satuan = await ambil('satuan');   // berurutan: Zahir memutus permintaan paralel
+    if (coKey() !== co) return;
+    MASTER_F = { co, dept, satuan, memuat: false };
+    if (DATA) { isiPilihan($('#fArea'), gabungArea(DATA), 'Semua ' + labelArea().toLowerCase()); gambarUlang(); }
+  } finally { MASTER_F.memuat = false; }
+}
+const gabungArea = rows => { const p = pasangan(rows, areaKey, areaNama), ada = new Set(p.map(x => x[0])); const tambah = (MASTER_F.co === coKey() ? MASTER_F.dept : []).filter(n => !ada.has('id:' + n)).map(n => ['id:' + n, n]); return tambah.length ? [...p, ...tambah].sort((a, b) => (a[0] === TANPA) - (b[0] === TANPA) || a[1].localeCompare(b[1], 'id')) : p; };
 function isiSatuan(daftar) {
   const m = new Map(); for (const s of daftar) { const k = kunciSatuan(s); m.set(k, (m.get(k) || 0) + 1); }
+  if (MASTER_F.co === coKey()) for (const s of MASTER_F.satuan) { const k = kunciSatuan(s); if (!m.has(k)) m.set(k, 0); }
   SATUAN_ADA = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const sembunyi = SATUAN_ADA.filter(([k]) => SATUAN_X.has(k)).length, tampil_ = SATUAN_ADA.length - sembunyi;
   $('#fSatuanBtn').textContent = !sembunyi ? 'Satuan: semua' : tampil_ <= 2 ? 'Satuan: ' + (SATUAN_ADA.filter(([k]) => !SATUAN_X.has(k)).map(x => x[0]).join(', ') || '(tidak ada)') : `Satuan: ${tampil_} dari ${SATUAN_ADA.length}`;
@@ -832,7 +847,8 @@ function pasangData(h, rows, { simpan = true } = {}) {
   if (simpan && !SEBAGIAN) LOKAL.set(kunciLokal(h), { rows, at: Date.now() });
   // pilihan filter dari data periode ini
   if (h.sales) isiPilihan($('#fSales'), pasangan(rows, salesKey, salesNama), 'Semua salesman');
-  isiPilihan($('#fArea'), pasangan(rows, areaKey, areaNama), 'Semua ' + labelArea().toLowerCase());
+  isiPilihan($('#fArea'), gabungArea(rows), 'Semua ' + labelArea().toLowerCase());
+  muatMasterFilter();
   if (h.gudang) isiPilihan($('#fGudang'), pasangan(rows, r => r.warehouse_id || TANPA, r => r.nama_gudang || '(tanpa gudang)'), 'Semua gudang tujuan');
   gambarUlang();
 }

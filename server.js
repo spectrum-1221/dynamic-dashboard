@@ -483,8 +483,10 @@ async function wajibSample(req, res, perlu = 'input') {
 }
 const MASTER = {
   gudang: '/api/v2/warehouses', departemen: '/api/v2/departments', proyek: '/api/v2/projects',
-  akun: '/api/v2/accounts', produk: '/api/v2/products',
+  akun: '/api/v2/accounts', produk: '/api/v2/products', satuan: '/api/v2/units',
 };
+// daftar departemen & satuan untuk filter laporan: boleh untuk semua pengguna yang sudah masuk (bukan data sensitif)
+const MASTER_FILTER = new Set(['departemen', 'satuan']);
 const ringkasMaster = (jenis, x) => {
   const st = String(x.status?.name || x.status || '').toLowerCase();
   const o = { id: x.id, code: x.code_formatted || x.code || '', name: x.name || x.alias_name || '', aktif: x.is_active === false ? false : !/inactive|nonaktif|tidak aktif/.test(st) };
@@ -496,7 +498,12 @@ const ringkasMaster = (jenis, x) => {
   return o;
 };
 app.get('/master/:jenis', async (req, res) => {
-  const ok = await wajibSample(req, res, 'salah-satu'); if (!ok) return; const { a, izin } = ok;
+  let ok;
+  if (MASTER_FILTER.has(req.params.jenis) && req.query.untuk === 'filter') {
+    const a = await requireAuth(req, res); if (!a) return;
+    try { ok = { a, izin: await izinDari(req, a.token) }; } catch (e) { return balasGalat(res, e); }
+  } else { ok = await wajibSample(req, res, 'salah-satu'); if (!ok) return; }
+  const { a, izin } = ok;
   const jenis = req.params.jenis;
   try {
     // harga pokok rata-rata terkini satu produk (unit_cogs di detail produk Zahir, satuan dasar)
