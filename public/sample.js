@@ -118,13 +118,14 @@ function tambahBaris() {
 }
 // Sample In: harga pokok per baris (bisa diubah) dan total, seperti form Penyesuaian Zahir.
 // b.hargaAsli = harga yang diketik / dari dokumen; kosong = otomatis dari HPP produk × konversi satuan
-const pakaiHarga = () => SM.jenis === 'in';
+// harga pokok tampil & dikirim untuk semua penyesuaian (Sample In, Sample Pemakaian, Sample Out lama)
+const pakaiHarga = () => SM.sumber === 'adj';
 const hargaBaris = b => b.hargaAsli !== undefined && b.hargaAsli !== '' ? num(b.hargaAsli) : num(hargaOtomatis(b));
-const rp2 = v => 'Rp ' + num(v).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+const rp2 = v => (num(v) < 0 ? '−' : '') + 'Rp ' + Math.abs(num(v)).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 function tulisTotal() {
   if (!pakaiHarga()) { $('#smKaki').innerHTML = ''; return; }
   let jml = 0;
-  $$('#smBaris tr[data-i]').forEach(tr => { const b = SM.baris[+tr.dataset.i], el = tr.querySelector('.sm-total'); if (!b || !el) return; const t = b.produk ? qtyEfektif(b) * hargaBaris(b) : 0; jml += t; el.textContent = rp2(t); });
+  $$('#smBaris tr[data-i]').forEach(tr => { const b = SM.baris[+tr.dataset.i], el = tr.querySelector('.sm-total'); if (!b || !el) return; const t = b.produk ? (keluarS() ? -1 : 1) * qtyEfektif(b) * hargaBaris(b) : 0; jml += t; el.textContent = rp2(t); });
   $('#smKaki').innerHTML = `<tr><td></td><td colspan="${pakaiAkun() ? 5 : 4}" class="num">Total</td><td class="num sm-total">${rp2(jml)}</td><td></td></tr>`;
 }
 function gambarBaris() {
@@ -149,7 +150,16 @@ const qtyEfektif = b => keluarS() ? Math.abs(num(b.qty)) : num(b.qty);
 // barang tanpa HPP (HPP terakhir 0 / kosong): harga pokok otomatis 0,01 supaya Zahir tetap menerima Sample In
 const HPP_MIN = 0.01;
 const hargaMin = v => { v = num(v); return v > 0 ? v : HPP_MIN; };
-const hargaOtomatis = b => { if (SM.jenis !== 'in' || !b.produk) return undefined; const u = b.produk.units.find(x => x.id === b.satuan); return hargaMin(Math.round(num(b.produk.hpp) * (u ? num(u.konversi) || 1 : 1) * 100) / 100); };
+// HPP (unit_cogs) × konversi satuan. Sample In: minimal 0,01 (Zahir mewajibkan harga untuk qty positif);
+// barang keluar: HPP 0 = tidak dikirim, Zahir yang menghitung
+const hargaOtomatis = b => { if (!pakaiHarga() || !b.produk) return undefined; const u = b.produk.units.find(x => x.id === b.satuan); const v = Math.round(num(b.produk.hpp) * (u ? num(u.konversi) || 1 : 1) * 100) / 100; return SM.jenis === 'in' ? hargaMin(v) : v > 0 ? v : undefined; };
+// HPP terkini diambil dari detail produk Zahir (unit_cogs), sekali per produk selama form terbuka
+async function muatHpp(b) {
+  const p = b.produk; if (!p || !pakaiHarga() || p.hppDetail) return;
+  try { const r = await api('/master/hpp?id=' + encodeURIComponent(p.id)); if (num(r.hpp) > 0) p.hpp = num(r.hpp); p.hppDetail = true; } catch { return; }
+  SM.baris.forEach((x, i) => { if (x.produk !== p || (x.hargaAsli !== undefined && x.hargaAsli !== '')) return; const h = $(`#smBaris tr[data-i="${i}"] [data-f=harga]`); if (h) h.value = String(hargaBaris(x)); });
+  tulisTotal();
+}
 const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') + p.name;
 
 $('#smBaris').addEventListener('input', e => {
@@ -171,7 +181,7 @@ $('#smTambah').onclick = () => tambahBaris();
 function pasangProduk(b, p) {
   delete b.hargaAsli; b.produk = p; b.cari = ''; b.satuan = p.units[0]?.id || '';
   if (!b.akun && p.persediaan && SM.master.akun.some(a => a.id === p.persediaan)) b.akun = p.persediaan;
-  gambarBaris();
+  gambarBaris(); muatHpp(b);
   const tr = $(`#smBaris tr[data-i="${SM.baris.indexOf(b)}"]`); if (tr) tr.querySelector('[data-f=qty]').focus();
 }
 
@@ -205,7 +215,7 @@ $('#fSample').addEventListener('submit', async e => {
     const r = await api(SM.edit ? '/sample/' + encodeURIComponent(SM.edit.id) : '/sample', { method: SM.edit ? 'PUT' : 'POST', body: JSON.stringify({
       kunci: SM.kunci, jenis: SM.jenis, sumber: SM.sumber, keGudang: tf ? $('#smKeGudang').value : undefined, tanggal: $('#smTanggal').value, nomor: $('#smNomor').value.trim(), deskripsi: $('#smDesk').value.trim(), alasan: SM.edit ? $('#smAlasan').value.trim() : undefined,
       gudang: $('#smGudang').value, departemen: $('#smDept').value, proyek: $('#smProyek').value,
-      baris: isi.map(b => ({ id: b.id || '', produk: b.produk.id, akun: pakaiAkun() ? b.akun : undefined, qty: qtyEfektif(b), satuan: b.satuan, harga: SM.jenis === 'in' && b.hargaAsli !== undefined && b.hargaAsli !== '' ? hargaMin(b.hargaAsli) : hargaOtomatis(b) })) }) });   // Sample In: harga pokok lama atau HPP produk; lainnya: tanpa harga
+      baris: isi.map(b => ({ id: b.id || '', produk: b.produk.id, akun: pakaiAkun() ? b.akun : undefined, qty: qtyEfektif(b), satuan: b.satuan, harga: pakaiHarga() && b.hargaAsli !== undefined && b.hargaAsli !== '' ? (SM.jenis === 'in' ? hargaMin(b.hargaAsli) : num(b.hargaAsli)) : hargaOtomatis(b) })) }) });   // penyesuaian: harga yang tampil (diketik / dokumen lama / HPP produk); pindah gudang: tanpa harga
     if (tf) { smSimpanan.set('gudangAsal', $('#smGudang').value); smSimpanan.set('keGudang', $('#smKeGudang').value); } else smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
@@ -230,7 +240,7 @@ function isiDariDokumen(m, dok) {
     if (x.satuan && !p.units.some(u => u.id === x.satuan)) p = { ...p, units: [...p.units, { id: x.satuan, name: x.satuanNama || 'satuan', konversi: 1 }] };
     return { id: x.id, produk: p, akun: x.akun, qty: String(x.qty), satuan: x.satuan || p.units[0]?.id || '', hargaAsli: x.harga };
   });
-  if (!SM.baris.length) tambahBaris(); else gambarBaris();
+  if (!SM.baris.length) tambahBaris(); else { gambarBaris(); SM.baris.forEach(b => { if (b.hargaAsli === undefined || b.hargaAsli === '' || b.hargaAsli === null) { b.hargaAsli = undefined; muatHpp(b); } }); }
   hiasPilih();
 }
 async function editSample(id, sumber = 'adj') {

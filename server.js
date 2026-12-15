@@ -499,6 +499,13 @@ app.get('/master/:jenis', async (req, res) => {
   const ok = await wajibSample(req, res, 'salah-satu'); if (!ok) return; const { a, izin } = ok;
   const jenis = req.params.jenis;
   try {
+    // harga pokok rata-rata terkini satu produk (unit_cogs di detail produk Zahir, satuan dasar)
+    if (jenis === 'hpp') {
+      const id = String(req.query.id || ''); if (!UUID.test(id)) return res.status(400).json({ error: 'Produk tidak valid' });
+      const r = await zfetch(a.url('/api/v2/products/' + id), a.headers), x = r.json?.data && !r.json.id ? r.json.data : r.json;
+      if (r.status >= 300 || !x) return res.status(502).json({ error: 'HPP: ' + (pesanZ(r.json) || 'HTTP ' + r.status) });
+      return res.json({ id, hpp: [x.unit_cogs, x.unit_cost].map(Number).find(v => Number.isFinite(v) && v > 0) || 0 });
+    }
     if (jenis === 'bawaan') { const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers); return res.status(r.status < 300 ? 200 : r.status).json(r.status < 300 ? (r.json?.data || r.json) : { error: pesanZ(r.json) || 'HTTP ' + r.status }); }
     const ep = MASTER[jenis]; if (!ep) return res.status(404).json({ error: 'Data master tidak dikenal' });
     const q = String(req.query.q || '').trim().slice(0, 60);
