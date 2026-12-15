@@ -693,7 +693,7 @@ function isiSatuan(daftar) {
   const m = new Map(); for (const s of daftar) { const k = kunciSatuan(s); m.set(k, (m.get(k) || 0) + 1); }
   SATUAN_ADA = [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const sembunyi = SATUAN_ADA.filter(([k]) => SATUAN_X.has(k)).length, tampil_ = SATUAN_ADA.length - sembunyi;
-  $('#fSatuanBtn').textContent = !sembunyi ? 'Satuan: semua' : tampil_ <= 2 ? 'Satuan: ' + SATUAN_ADA.filter(([k]) => !SATUAN_X.has(k)).map(x => x[0]).join(', ') || 'Satuan: (tidak ada)' : `Satuan: ${tampil_} dari ${SATUAN_ADA.length}`;
+  $('#fSatuanBtn').textContent = !sembunyi ? 'Satuan: semua' : tampil_ <= 2 ? 'Satuan: ' + (SATUAN_ADA.filter(([k]) => !SATUAN_X.has(k)).map(x => x[0]).join(', ') || '(tidak ada)') : `Satuan: ${tampil_} dari ${SATUAN_ADA.length}`;
   $('#fSatuanBtn').classList.toggle('aktif', !!sembunyi);
   if (!$('#fSatuanPop').classList.contains('hide')) gambarSatuan();
 }
