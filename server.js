@@ -653,13 +653,15 @@ app.put('/sample/:id', async (req, res) => {
 // atau 425 "sedang diproses") padahal dokumennya tetap terbentuk. Sebelum melapor gagal, cek apakah dokumennya sudah ada.
 const jeda = ms => new Promise(r => setTimeout(r, ms));
 async function cariTerbentuk(a, ep, r, payload) {
-  if (![400, 404, 409, 425, 500, 502, 503, 504].includes(r.status)) return null;
+  if (![400, 404, 425, 500, 502, 503, 504].includes(r.status)) return null;
   const pesan = pesanZ(r.json), m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(pesan);
   for (let i = 0; i < 6; i++) {
     await jeda(i ? 2000 : 1200);
     try {
       if (m) { const g = await zfetch(a.url(ep + '/' + m[1]), a.headers); const d = g.json?.data && !g.json.id ? g.json.data : g.json; if (g.status < 300 && d && d.id) return d; }
-      if (payload.number) {
+      // cari per nomor hanya bila Zahir tidak menyebut id dan nomornya tidak diganti Zahir (is_set_next_number):
+      // nomor yang sudah dipakai dokumen lain akan cocok dengan dokumen LAMA
+      else if (r.status === 425 && payload.number && !payload.is_set_next_number) {
         const g = await zfetch(a.url(ep, new URLSearchParams({ search: payload.number, per_page: 20 }).toString()), a.headers);
         const d = g.status < 300 && LAP.listOf(g.json).find(x => x && x.id && String(x.number || '') === payload.number); if (d) return d;
       }
@@ -679,10 +681,19 @@ app.post('/sample', async (req, res) => {
     // (hanya bila rute tidak ada: 405, atau 404 tanpa rincian "record not found" — 404 dengan rincian berarti data rujukan tidak ditemukan)
     const sumber = SUMBER_JENIS[b.jenis];
     // form web Zahir selalu mengirim nomor (next_reference_number dari /defaults); tanpa nomor, Zahir bisa menolak dengan HTTP 425
+    const nomorOtomatis = !payload.number;
+    if (sumber !== 'adj') payload.is_confirm_number_exists = true;   // seperti form web Zahir
     if (sumber !== 'adj' && !payload.number) {
       try { const d = await zfetch(a.url('/api/v2/defaults/' + SUMBER_S[sumber].split('/').pop()), a.headers); const dd = d.json?.data || d.json || {}; const n = dd.next_reference_number || dd.number; if (d.status < 300 && n) payload.number = String(n); } catch {}
     }
     let ep = SUMBER_S[sumber], r = await zfetch(a.url(ep), a.headers, 'POST', payload);
+    // 409 "Nomer referensi X sudah digunakan ... kami akan siapkan nomer yang baru": web Zahir mengirim ulang body yang sama + is_set_next_number
+    if (sumber !== 'adj' && nomorOtomatis && r.status === 409 && /ref_number_use_autonumber|sudah digunakan/i.test(JSON.stringify(r.json || ''))) {
+      console.warn(`[sample] ${ep} nomor ${payload.number} sudah dipakai, pakai nomor berikutnya dari Zahir`);
+      payload.is_set_next_number = true;
+      r = await zfetch(a.url(ep), a.headers, 'POST', payload);
+      if (r.status < 300) { const d = r.json?.data && !r.json.id ? r.json.data : r.json; if (d?.number) payload.number = String(d.number); }
+    }
     if (sumber === 'adj' && (r.status === 405 || (r.status === 404 && !r.json?.error?.detail))) {
       const r2 = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers, 'POST', payload);
       if (r2.status !== 404 && r2.status !== 405) { r = r2; ep = '/api/v2/defaults/inventory_adjustments'; }
