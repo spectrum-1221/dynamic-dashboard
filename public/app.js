@@ -179,7 +179,10 @@ function pakaiIzin() {
   document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
 }
 // izin berubah/dicabut: buang semua data tersimpan lalu bangun ulang tampilan
-function resetData() { CACHE.clear(); LALU = null; DATA = null; for (const s of ['#fSales', '#fArea', '#fGudang']) $(s).value = ''; $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $$('dialog').forEach(d => d.open && d.close()); }
+// filter area: boleh lebih dari satu (seperti filter Excel). AREA_PILIH null = semua area
+let AREA_PILIH = null;
+const opsiArea = () => [...$('#fArea').options].filter(o => o.value).map(o => [o.value, o.textContent]);
+function resetData() { CACHE.clear(); LALU = null; DATA = null; for (const s of ['#fSales', '#fArea', '#fGudang']) $(s).value = ''; AREA_PILIH = null; labelAreaBtn(); $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $$('dialog').forEach(d => d.open && d.close()); }
 async function periksaIzin() {
   if (!st.token || !IZIN || !IZIN.aktif || Date.now() - IZIN_AT < 60000) return;
   IZIN_AT = Date.now();
@@ -203,7 +206,7 @@ const TANPA = '(tanpa)';
 const SET_AWAL = { area: 'Area' };
 let SET = null, TERAKHIR = '';
 const coKey = () => String(st.company?.id ?? st.slug ?? 'x');
-function muatSet() { try { SET = { ...SET_AWAL, ...JSON.parse(L.get('set.' + coKey()) || '{}') }; } catch { SET = { ...SET_AWAL }; } $('#fAreaLbl').textContent = labelArea(); $('#fArea').options[0].textContent = 'Semua ' + labelArea().toLowerCase(); }
+function muatSet() { try { SET = { ...SET_AWAL, ...JSON.parse(L.get('set.' + coKey()) || '{}') }; } catch { SET = { ...SET_AWAL }; } $('#fAreaLbl').textContent = labelArea(); $('#fArea').options[0].textContent = 'Semua ' + labelArea().toLowerCase(); labelAreaBtn(); }
 const labelArea = () => (SET && SET.area) || 'Area';
 $('#btnSimpanSet').onclick = () => { L.set('set.' + coKey(), JSON.stringify({ area: $('#sArea').value.trim() || SET_AWAL.area })); muatSet(); toast('Pengaturan disimpan'); };
 // cek respons laporan API: kolom mana yang terbaca + contoh data mentah (untuk menyesuaikan bila format laporan Zahir berbeda)
@@ -699,7 +702,7 @@ async function muatMasterFilter() {
     const dept = await ambil('departemen'), satuan = await ambil('satuan');   // berurutan: Zahir memutus permintaan paralel
     if (coKey() !== co) return;
     MASTER_F = { co, dept, satuan, memuat: false };
-    if (DATA) { isiPilihan($('#fArea'), gabungArea(DATA), 'Semua ' + labelArea().toLowerCase()); gambarUlang(); }
+    if (DATA) { isiPilihan($('#fArea'), gabungArea(DATA), 'Semua ' + labelArea().toLowerCase()); labelAreaBtn(); gambarUlang(); }
   } finally { MASTER_F.memuat = false; }
 }
 const gabungArea = rows => { const p = pasangan(rows, areaKey, areaNama), ada = new Set(p.map(x => x[0])); const tambah = (MASTER_F.co === coKey() ? MASTER_F.dept : []).filter(n => !ada.has('id:' + n)).map(n => ['id:' + n, n]); return tambah.length ? [...p, ...tambah].sort((a, b) => (a[0] === TANPA) - (b[0] === TANPA) || a[1].localeCompare(b[1], 'id')) : p; };
@@ -744,10 +747,38 @@ function isiPilihan(sel, pairs, semua) {
 }
 const pasangan = (rows, k, t) => [...new Map(rows.map(r => [k(r), t(r)])).entries()].sort((a, b) => (a[0] === TANPA) - (b[0] === TANPA) || a[1].localeCompare(b[1], 'id'));
 function saring(rows, { sales = true, gudang = null } = {}) {
-  const s = $('#fSales').value, a = $('#fArea').value, g = $('#fGudang').value;
-  return rows.filter(r => (!sales || !s || salesKey(r) === s) && (!a || areaKey(r) === a) && (!gudang || !g || gudang(r) === g));
+  const s = $('#fSales').value, g = $('#fGudang').value;
+  return rows.filter(r => (!sales || !s || salesKey(r) === s) && (!AREA_PILIH || AREA_PILIH.has(areaKey(r))) && (!gudang || !g || gudang(r) === g));
 }
-['#fSales', '#fArea', '#fGudang'].forEach(x => $(x).addEventListener('change', () => gambarUlang()));
+['#fSales', '#fGudang'].forEach(x => $(x).addEventListener('change', () => gambarUlang()));
+
+// ---- filter area: boleh lebih dari satu (seperti filter Excel). AREA_PILIH null = semua area ----
+const pilihSatuArea = k => { AREA_PILIH = new Set([k]); labelAreaBtn(); gambarUlang(); };
+function labelAreaBtn() {
+  const b = $('#fAreaBtn'); if (!b) return; const A = labelArea(), semua = opsiArea();
+  const nama = AREA_PILIH ? semua.filter(([k]) => AREA_PILIH.has(k)).map(x => x[1]) : [];
+  b.textContent = !AREA_PILIH ? 'Semua ' + A.toLowerCase() : !nama.length ? A + ': (tidak ada)' : nama.length <= 2 ? nama.join(', ') : `${A}: ${nama.length} dari ${semua.length}`;
+  b.title = !AREA_PILIH ? 'Saring ' + A.toLowerCase() + ' (boleh lebih dari satu)' : A + ': ' + (nama.join(', ') || '(tidak ada)');
+  b.classList.toggle('aktif', !!AREA_PILIH);
+  if (!$('#fAreaPop').classList.contains('hide')) gambarArea();
+}
+function gambarArea() {
+  const pop = $('#fAreaPop');
+  if (!$('#fAreaQ')) pop.innerHTML = `<input type="search" id="fAreaQ" placeholder="Cari ${esc(labelArea().toLowerCase())}…" autocomplete="off"><div class="f-pop-l" id="fAreaL"></div><div class="f-pop-a"><button type="button" class="btn small" data-ar="semua">Pilih semua</button><button type="button" class="btn small" data-ar="kosong">Kosongkan</button></div>`;
+  const q = $('#fAreaQ').value.toLowerCase(), semua = opsiArea(), daftar = semua.filter(([, t]) => t.toLowerCase().includes(q));
+  const centang = k => !AREA_PILIH || AREA_PILIH.has(k);
+  $('#fAreaL').innerHTML = `<label class="semua"><input type="checkbox" data-k="*"${!AREA_PILIH ? ' checked' : ''}><span>(Pilih semua)</span></label>`
+    + daftar.map(([k, t]) => `<label><input type="checkbox" data-k="${esc(k)}"${centang(k) ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('') + (daftar.length ? '' : '<p class="muted small">Tidak ada yang cocok.</p>');
+  $('#fAreaL .semua input').indeterminate = !!AREA_PILIH && AREA_PILIH.size > 0;
+}
+function aturArea(fn) { fn(); if (AREA_PILIH && AREA_PILIH.size === opsiArea().length) AREA_PILIH = null; labelAreaBtn(); gambarUlang(); }
+$('#fAreaBtn').onclick = e => { e.stopPropagation(); const pop = $('#fAreaPop'), buka = pop.classList.contains('hide'); pop.classList.toggle('hide', !buka); $('#fAreaBtn').setAttribute('aria-expanded', String(buka)); if (buka) { pop.innerHTML = ''; gambarArea(); $('#fAreaQ').focus(); } };
+$('#fAreaPop').addEventListener('click', e => { e.stopPropagation(); const a = e.target.closest('[data-ar]'); if (a) aturArea(() => { AREA_PILIH = a.dataset.ar === 'semua' ? null : new Set(); }); });
+$('#fAreaPop').addEventListener('input', e => { if (e.target.id === 'fAreaQ') gambarArea(); });
+$('#fAreaPop').addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.k; if (k == null) return;
+  aturArea(() => { if (k === '*') AREA_PILIH = e.target.checked ? null : new Set(); else { if (!AREA_PILIH) AREA_PILIH = new Set(opsiArea().map(x => x[0])); if (e.target.checked) AREA_PILIH.add(k); else AREA_PILIH.delete(k); } }); });
+document.addEventListener('click', () => { if (!$('#fAreaPop').classList.contains('hide')) { $('#fAreaPop').classList.add('hide'); $('#fAreaBtn').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#fAreaPop').classList.contains('hide')) { $('#fAreaPop').classList.add('hide'); $('#fAreaBtn').focus(); } });
 $('#fPeriode').addEventListener('change', () => { isiBand(); $('#fKustom').classList.toggle('hide', $('#fPeriode').value !== 'kustom'); if ($('#fPeriode').value === 'kustom' && !$('#fDari').value) { const p = periode(); $('#fDari').value = p.dari; $('#fSampai').value = p.sampai; } tampil(); });
 ['#fDari', '#fSampai'].forEach(x => $(x).addEventListener('change', () => { if ($('#fDari').value && $('#fSampai').value) tampil(); }));
 $('#btnMuat').onclick = () => { LALU = null; for (const k of [...CACHE.keys()]) if (k.startsWith(coKey() + '|')) CACHE.delete(k); tampil(); };
@@ -847,7 +878,7 @@ function pasangData(h, rows, { simpan = true } = {}) {
   if (simpan && !SEBAGIAN) LOKAL.set(kunciLokal(h), { rows, at: Date.now() });
   // pilihan filter dari data periode ini
   if (h.sales) isiPilihan($('#fSales'), pasangan(rows, salesKey, salesNama), 'Semua salesman');
-  isiPilihan($('#fArea'), gabungArea(rows), 'Semua ' + labelArea().toLowerCase());
+  isiPilihan($('#fArea'), gabungArea(rows), 'Semua ' + labelArea().toLowerCase()); labelAreaBtn();
   muatMasterFilter();
   if (h.gudang) isiPilihan($('#fGudang'), pasangan(rows, r => r.warehouse_id || TANPA, r => r.nama_gudang || '(tanpa gudang)'), 'Semua gudang tujuan');
   gambarUlang();
@@ -978,7 +1009,7 @@ function pgPenawaran(all) {
     + kpi('Pelanggan ditawari', n0(pel), new Set(rows.map(salesKey)).size + ' salesman', '', { ikon: 'orang', warna: '#E39B2C', banding: B(banyak(r => r.contact_id), n0) })
     + kpi('Barang ditawarkan', adaItem ? n0(new Set(semuaB.map(x => x.product_id)).size) : '…', adaItem ? 'jenis barang' : 'rincian barang sedang dimuat', '', { ikon: 'kotak', warna: '#2E9E5B', banding: adaItem ? B(jenisB, n0) : '' });
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
-  const satuSales = !!$('#fSales').value, satuArea = !!$('#fArea').value;
+  const satuSales = !!$('#fSales').value, satuArea = !!AREA_PILIH && AREA_PILIH.size === 1;
   const pa = group(rows, areaKey, r => ({ key: areaKey(r), label: areaNama(r), value: 0, n: 0 }), (g, r) => { g.value += num(r.nilai); g.n++; });
   const modeDari = v => v === 'sales' && !satuSales ? 'sales' : v === 'dept' && !satuArea ? 'dept' : 'total';
   const segTren = (id, m) => segHtml(id, [['sales', 'Per salesman'], ['dept', 'Per ' + A.toLowerCase()], ['total', 'Total']], m);
@@ -992,7 +1023,7 @@ function pgPenawaran(all) {
     + card('cPP', 'Top 15 pelanggan', `Menurut jumlah penawaran · warna = salesman · klik untuk melihat penawarannya`)
     + card('cPB', 'Top 15 barang yang sering ditawarkan', (metB === 'frek' ? 'Frekuensi = jumlah penawaran yang memuat barang itu' : metB === 'qty' ? 'Total qty ditawarkan' : 'Nilai ditawarkan') + ' · klik untuk melihat penawarannya' + (sembunyi.length ? ` · satuan disembunyikan: ${esc(sembunyi.join(', '))}` : ''), segHtml('gMetB', [['frek', 'Frekuensi'], ['qty', 'Qty'], ['nilai', 'Nilai']], metB))
     + card('cA', 'Nilai penawaran per salesman', 'Klik salesman untuk menyaring', segHtml('gTampilS', [['kolom', 'Batang'], ['donat', 'Donat'], ['daftar', 'Daftar']], TAMPIL_S)) + card('cD', `Porsi per ${A.toLowerCase()}`, 'Klik untuk menyaring');
-  const pilihSales = k => { $('#fSales').value = k; gambarUlang(); }, pilihArea = k => { $('#fArea').value = k; gambarUlang(); };
+  const pilihSales = k => { $('#fSales').value = k; gambarUlang(); }, pilihArea = pilihSatuArea;
   const grafikMode = (sel, m, nilaiFn, o) => { const el = $(sel);
     if (m === 'sales') { el.innerHTML = trenSalesman(rows, nilaiFn, { ...o, el: sel }); ikatBars(el, pilihSales); }
     else if (m === 'dept') { el.innerHTML = trenSalesman(rows, nilaiFn, { ...o, el: sel, kunci: areaKey, nama: areaNama, info: null }); ikatBars(el, pilihArea); }
@@ -1002,7 +1033,7 @@ function pgPenawaran(all) {
   const cj = grafikMode('#cJ .card-b', modeJ, () => 1, { fmt: n0, full: v => n0(v) + ' penawaran', bulat: true, total: { fmt: n0, full: v => n0(v) + ' penawaran', label: 'Jumlah penawaran', warna: '#E8503A', bulat: true } });
   ikatBulan(cj, k => rincianPenawaran('Penawaran ' + namaBulan(k), rows.filter(dalamBulan(k))));
   $('#btnRinciJ').onclick = () => rincianPenawaran('Semua penawaran', rows);
-  const ubahMode = (v, set) => { set(v); if (v === 'sales') $('#fSales').value = ''; if (v === 'dept') $('#fArea').value = ''; gambarUlang(); };
+  const ubahMode = (v, set) => { set(v); if (v === 'sales') $('#fSales').value = ''; if (v === 'dept') { AREA_PILIH = null; labelAreaBtn(); } gambarUlang(); };
   onSeg('gTrenP', v => ubahMode(v, x => { TREN_P = x; L.set('trenP', x); }));
   onSeg('gTrenJ', v => ubahMode(v, x => { TREN_J = x; L.set('trenJ', x); }));
   // top 15 pelanggan menurut jumlah penawaran, dipecah per salesman
@@ -1074,7 +1105,7 @@ function pgTopJual(all, jenis) {
     for (const r of rows) { const k = kunci(r); if (!dalam.has(k)) continue; const gk = kK(r); kelompok.set(gk, nK(r)); const m = bagian.get(k); m.set(gk, (m.get(gk) || 0) + num(metrik === 'qty' ? r.qty : r.nilai)); }
     ca.innerHTML = barsTumpuk(t15.map(g => ({ key: g.key, label: g.nama, sub: g.kode || '', value: g[metrik], bagian: bagian.get(g.key) })), kelompok, { fmt, full, namaKelompok: komp === 'dept' ? A : 'Salesman' });
     ikatBars(ca, lihat);
-    ca.querySelectorAll('[data-g]').forEach(x => { x.onclick = () => { $(komp === 'dept' ? '#fArea' : '#fSales').value = x.dataset.g; gambarUlang(); }; });
+    ca.querySelectorAll('[data-g]').forEach(x => { x.onclick = () => { if (komp === 'dept') return pilihSatuArea(x.dataset.g); $('#fSales').value = x.dataset.g; gambarUlang(); }; });
     onSeg(jenis + 'Komp', v => { VIEW[jenis + 'K'] = v; pgTopJual(all, jenis); });
   } else { ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, g.satuan].filter(Boolean).join(' · '), value: g[metrik] })), { fmt, full, avatar: 'kotak', totalSemua: metrik === 'qty' ? rows.reduce((s, r) => s + num(r.qty), 0) : total }); ikatBars(ca, lihat); }
   onSeg(jenis + 'Met', v => { VIEW[jenis + 'M'] = v; pgTopJual(all, jenis); });

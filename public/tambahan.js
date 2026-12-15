@@ -61,7 +61,8 @@ function siapEkspor() {
 function unduhXlsx() {
   if (!siapEkspor()) return;
   const teks = el => el ? el.textContent.trim() : '';
-  const filter = ['#fSales', '#fArea', '#fGudang'].filter(s => $(s).value && !$(s).closest('.f').classList.contains('hide')).map(s => $(s).selectedOptions[0].textContent);
+  const filter = ['#fSales', '#fGudang'].filter(s => $(s).value && !$(s).closest('.f').classList.contains('hide')).map(s => $(s).selectedOptions[0].textContent);
+  if (AREA_PILIH) filter.push(labelArea() + ': ' + (opsiArea().filter(([k]) => AREA_PILIH.has(k)).map(x => x[1]).join(', ') || '(tidak ada)'));
   const ringkas = [[$('#pageTitle').textContent], ['Perusahaan', st.company?.name || ''], ['Periode', $('#fInfo').textContent], ['Filter', filter.join(', ') || 'Semua'], ['Dibuat', new Date().toLocaleString('id-ID')], [],
     ['Ringkasan', 'Nilai', 'Nilai lengkap', 'Perbandingan'],
     ...$$('#kpis .kpi').map(k => { const b = k.querySelector(':scope > b'); return [teks(k.querySelector('.kl')), teks(b), b?.title || '', teks(k.querySelector('.dl'))]; })];

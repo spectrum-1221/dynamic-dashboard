@@ -124,7 +124,7 @@
         </select></label>
       <label class="f hide" id="fKustom"><span class="sr">Dari – sampai</span><span class="dd"><input type="date" id="fDari" aria-label="Dari tanggal"><input type="date" id="fSampai" aria-label="Sampai tanggal"></span></label>
       <label class="f" id="fSalesW" title="Salesman"><span class="sr">Salesman</span><select id="fSales"><option value="">Semua salesman</option></select></label>
-      <label class="f"><span class="sr" id="fAreaLbl">Area</span><select id="fArea"><option value="">Semua area</option></select></label>
+      <div class="f f-satuan" id="fAreaW"><span class="sr" id="fAreaLbl">Area</span><select id="fArea" class="hide" aria-hidden="true" tabindex="-1"><option value="">Semua area</option></select><button type="button" class="f-btn" id="fAreaBtn" aria-haspopup="true" aria-expanded="false" title="Saring area (boleh lebih dari satu)">Semua area</button><div class="f-pop hide" id="fAreaPop" role="dialog" aria-label="Filter area"></div></div>
       <label class="f hide" id="fGudangW" title="Gudang tujuan"><span class="sr">Gudang</span><select id="fGudang"><option value="">Semua gudang</option></select></label>
       <div class="f f-satuan hide" id="fSatuanW">
         <button type="button" class="f-btn" id="fSatuanBtn" aria-haspopup="true" aria-expanded="false" title="Saring satuan barang (seperti filter Excel)">Satuan: semua</button>
