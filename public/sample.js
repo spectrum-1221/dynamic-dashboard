@@ -32,13 +32,43 @@ async function muatMaster() {
 }
 
 // dok = dokumen dari GET /sample/:id untuk MENGUBAH transaksi; tanpa dok = transaksi baru
+// ---- stok tersedia di gudang (asal) yang dipilih, per tanggal dokumen ----
+const satuanKonv = b => { const u = b.produk && b.produk.units.find(x => x.id === b.satuan); return u ? num(u.konversi) || 1 : 1; };
+const stokProduk = id => SM.stok && SM.stok.peta ? SM.stok.peta[id] : undefined;
+async function muatStok() {
+  const g = $('#smGudang').value, t = $('#smTanggal').value, kunci = g + '|' + t;
+  if (!g) { SM.stok = null; return segarkanStok(); }
+  if (SM.stok && SM.stok.kunci === kunci) return;
+  const s = SM.stok = { kunci, peta: null, memuat: true }; segarkanStok();
+  try { s.peta = (await api('/stok?gudang=' + encodeURIComponent(g) + '&tanggal=' + encodeURIComponent(t))).stok || {}; }
+  catch (e) { s.galat = e.message; }
+  finally { s.memuat = false; if (SM.stok === s) segarkanStok(); }
+}
+// isi ulang hanya teks stok (bukan seluruh baris) supaya kolom yang sedang diketik tidak kehilangan fokus
+function segarkanStok() {
+  $$('#smBaris tr[data-i]').forEach(tr => { const b = SM.baris[+tr.dataset.i], el = tr.querySelector('.sm-tersedia'); if (b && el) tulisTersedia(b, el); });
+  if (!$('#smCari').hidden && CARI.jenis === 'produk') gambarCari();
+}
+function tulisTersedia(b, el) {
+  let t = '', lebih = false;
+  if (b.produk && b.produk.stok !== false && SM.stok) {
+    const v = stokProduk(b.produk.id), sat = b.produk.units.find(x => x.id === b.satuan);
+    if (SM.stok.memuat) t = 'Stok: memuat…';
+    else if (SM.stok.galat) t = 'Stok: tidak terbaca';
+    else if (v != null) { const k = v / satuanKonv(b); t = 'Tersedia: ' + qf(k) + (sat ? ' ' + sat.name : ''); lebih = keluarS() && qtyEfektif(b) > k + 1e-9; }
+  }
+  el.textContent = t; el.classList.toggle('lebih', lebih); el.title = lebih ? 'Jumlah melebihi stok tersedia di gudang' + (SM.sumber === 'tf' ? ' asal' : '') : '';
+}
+$('#smGudang').addEventListener('change', muatStok);
+$('#smTanggal').addEventListener('change', muatStok);
+
 const NAMA_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' }, SUMBER_BARU = { in: 'adj', out: 'tf', pakai: 'pakai' };
 const pakaiAkun = () => SM.sumber === 'adj';          // akun & harga pokok hanya untuk penyesuaian
 const keluarS = () => SM.jenis !== 'in';
 async function bukaSample(jenis, dok = null) {
   if (!IZIN || !IZIN.sample) return toast('Peran Anda tidak memiliki izin input sample');
   const sumber = dok ? dok.sumber || 'adj' : SUMBER_BARU[jenis] || 'adj', tf = sumber === 'tf';
-  SM = { ...SM, jenis, sumber, edit: dok, baris: [], kunci: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), deskOtomatis: !dok, kirim: false };
+  SM = { ...SM, jenis, sumber, edit: dok, stok: null, baris: [], kunci: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), deskOtomatis: !dok, kirim: false };
   $('#smJudul').textContent = (dok ? 'Edit ' : '') + NAMA_S[jenis] + (tf ? ' · Pindah Gudang' : sumber === 'pakai' ? ' · Inventory Consumption' : '') + (dok && dok.nomor ? ' · ' + dok.nomor : '');
   $('#smSimpan').textContent = dok ? 'Simpan perubahan' : 'Simpan ke Zahir';
   $('#smCatatan').innerHTML = jenis === 'in' ? 'Sample In dicatat ke Zahir sebagai penyesuaian dengan jumlah <b>positif</b> (stok bertambah).'
@@ -62,7 +92,7 @@ async function bukaSample(jenis, dok = null) {
     $('#smNomor').placeholder = sumber === 'adj' && b.number ? 'Otomatis (mis. ' + b.number + ')' : 'Otomatis dari Zahir';
     if (dok) isiDariDokumen(m, dok); else { deskBawaan(); tambahBaris(); }
     $('#smSub').textContent = dok ? `Status di Zahir: ${STATUS_S(dok.status)} · perubahan disimpan ke dokumen yang sama.` : 'Dokumen dibuat di Zahir sebagai Draft, atas nama akun yang sedang login.';
-    hiasPilih(); $('#smSimpan').disabled = false;
+    hiasPilih(); $('#smSimpan').disabled = false; muatStok();
   } catch (e) { $('#smSub').textContent = ''; $('#smErr').textContent = 'Data master tidak bisa diambil: ' + e.message; }
 }
 
@@ -92,12 +122,12 @@ function gambarBaris() {
       <td class="muted">${i + 1}</td>
       <td class="sm-produk"><button type="button" class="sm-pilih${b.produk ? '' : ' kosong'}" data-produk="${i}" aria-haspopup="listbox" title="Pilih produk"><span>${esc(b.produk ? labelProduk(b.produk) : 'Pilih kode barang…')}</span>${IKON_CARI}</button></td>
       ${akun ? `<td><select data-f="akun" data-cari="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>` : ''}
-      <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span></td>
+      <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span><small class="sm-tersedia"></small></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
       <!-- harga pokok tidak diisi di sini: Zahir mengisinya otomatis -->
       <td><button class="icon-btn sm-hapus" type="button" data-hapus="${i}" aria-label="Hapus baris" title="Hapus baris"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></td></tr>`;
   }).join('');
-  hiasPilih($('#smBaris'));
+  hiasPilih($('#smBaris')); segarkanStok();
 }
 // jumlah yang diketik: Sample Out / Pemakaian boleh diisi 1 atau -1 (dua-duanya = keluar 1); Sample In harus positif
 const qtyEfektif = b => keluarS() ? Math.abs(num(b.qty)) : num(b.qty);
@@ -111,12 +141,12 @@ const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') +
 
 $('#smBaris').addEventListener('input', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
-  if (f === 'qty') b.qty = e.target.value;
+  if (f === 'qty') { b.qty = e.target.value; const el = tr.querySelector('.sm-tersedia'); if (el) tulisTersedia(b, el); }
 });
 $('#smBaris').addEventListener('change', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
   if (f === 'akun' || f === 'satuan') b[f] = e.target.value;
-  if (f === 'satuan') delete b.hargaAsli;   // satuan berubah: harga pokok lama tidak berlaku lagi
+  if (f === 'satuan') { delete b.hargaAsli; const el = tr.querySelector('.sm-tersedia'); if (el) tulisTersedia(b, el); }   // satuan berubah: harga pokok lama tidak berlaku lagi
 });
 $('#smBaris').addEventListener('click', e => {
   const h = e.target.closest('[data-hapus]'); if (!h) return;
@@ -152,8 +182,10 @@ $('#fSample').addEventListener('submit', async e => {
   if (salah.length) { $('#smErr').textContent = salah.join('\n'); return; }
   const keluar = keluarS(), totalQty = isi.reduce((s, b) => s + qtyEfektif(b), 0), g = $('#smGudang').selectedOptions[0].textContent, nama = NAMA_S[SM.jenis];
   const tempat = tf ? `dari ${g} ke ${$('#smKeGudang').selectedOptions[0].textContent}` : `gudang ${g}`;
-  const efek = tf ? 'Stok DIPINDAH dari gudang asal ke gudang tujuan.' : `Stok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}.`;
-  if (!await ask(SM.edit ? `Simpan perubahan ${SM.edit.nomor || ''} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, ${tempat}.` : `Simpan ${nama} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, ${tempat}.\n${efek} Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.`)) return;
+  const lebih = keluar && SM.stok && SM.stok.peta ? isi.map((b, i) => { const v = stokProduk(b.produk.id); return v != null && b.produk.stok !== false && qtyEfektif(b) * satuanKonv(b) > v + 1e-9 ? `Baris ${i + 1} (${b.produk.name}): stok tersedia ${qf(v / satuanKonv(b))}` : ''; }).filter(Boolean) : [];
+  const efek = (tf ? 'Stok DIPINDAH dari gudang asal ke gudang tujuan.' : `Stok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}.`);
+  const awas = lebih.length ? `\n\nPERHATIAN, jumlah melebihi stok tersedia:\n${lebih.join('\n')}` : '';
+  if (!await ask(SM.edit ? `Simpan perubahan ${SM.edit.nomor || ''} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, ${tempat}.${awas}` : `Simpan ${nama} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, ${tempat}.\n${efek} Dokumen ini tercatat di Zahir dan hanya bisa diubah/dihapus dari Zahir.${awas}`)) return;
   SM.kirim = true; $('#smSimpan').disabled = true; $('#smSimpan').textContent = 'Menyimpan…';
   try {
     const r = await api(SM.edit ? '/sample/' + encodeURIComponent(SM.edit.id) : '/sample', { method: SM.edit ? 'PUT' : 'POST', body: JSON.stringify({
@@ -225,12 +257,12 @@ function bukaCari(sel, btn) {
 function bukaCariProduk(btn) {
   const b = SM.baris[+btn.dataset.produk]; if (!b) return;
   bukaCariUmum({ btn, jenis: 'produk', nilai: b.produk ? b.produk.id : '', ri: btn.dataset.produk,
-    sumber: () => ((SM.master && SM.master.produk) || []).map(x => ({ v: x.id, kode: x.code, nama: x.name, aktif: x.aktif !== false })),
+    sumber: () => ((SM.master && SM.master.produk) || []).map(x => ({ v: x.id, kode: x.code, nama: x.name, aktif: x.aktif !== false, stok: x.stok === false ? undefined : stokProduk(x.id), satuan: x.units[0]?.name || '' })),
     pilih: v => { const x = (SM.master.produk || []).find(q => q.id === v); if (x) pasangProduk(b, x); } });
 }
 $('#smBaris').addEventListener('click', e => { const bt = e.target.closest('[data-produk]'); if (bt) bukaCariProduk(bt); });
 function bukaCariUmum(c) {
-  CARI = { ...c, isi: [], aktif: 0 }; const q = $('#scQ'); q.value = ''; q.placeholder = 'Cari kode / nama ' + (JENIS_CARI[c.jenis]?.judul || '').toLowerCase() + '…';
+  CARI = { ...c, isi: [], aktif: 0 }; $('#smCari').classList.toggle('dg-stok', c.jenis === 'produk'); const q = $('#scQ'); q.value = ''; q.placeholder = 'Cari kode / nama ' + (JENIS_CARI[c.jenis]?.judul || '').toLowerCase() + '…';
   gambarCari();
   const p = $('#smCari'), r = c.btn.getBoundingClientRect(), bawah = innerHeight - r.bottom, tinggi = 360, lebar = Math.max(r.width, 460);
   Object.assign(p.style, { left: Math.max(8, Math.min(r.left, innerWidth - lebar - 8)) + 'px', width: lebar + 'px', top: (bawah > tinggi + 8 ? r.bottom + 4 : Math.max(8, r.top - tinggi - 4)) + 'px' });
@@ -244,10 +276,15 @@ function gambarCari() {
   CARI.isi = cocok.slice(0, MAKS_CARI);
   CARI.aktif = Math.max(0, CARI.isi.findIndex(x => x.v === CARI.nilai));
   $('#scDaftar').innerHTML = (CARI.isi.length ? CARI.isi.map((x, i) => `<li role="option" data-i="${i}"${i === CARI.aktif ? ' class="on"' : ''}${x.v && x.v === CARI.nilai ? ' aria-selected="true"' : ''}>`
-    + (x.v ? `<b>${esc(x.kode || '—')}</b><span>${esc(x.nama)}</span><i class="sc-st${x.aktif ? '' : ' mati'}">${x.aktif ? 'Aktif' : 'Nonaktif'}</i>` : `<span class="muted">${esc(x.nama)}</span>`) + '</li>').join('')
+    + (x.v ? `<b>${esc(x.kode || '—')}</b><span>${esc(x.nama)}</span>${CARI.jenis === 'produk' ? selStok(x) : ''}<i class="sc-st${x.aktif ? '' : ' mati'}">${x.aktif ? 'Aktif' : 'Nonaktif'}</i>` : `<span class="muted">${esc(x.nama)}</span>`) + '</li>').join('')
     : '<li class="kosong">Tidak ada yang cocok.</li>')
     + (cocok.length > MAKS_CARI ? `<li class="kosong">${n0(cocok.length - MAKS_CARI)} lainnya — ketik untuk menyaring.</li>` : '');
   const on = $('#scDaftar li.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function selStok(x) {
+  const s = SM.stok;
+  const t = !s ? '—' : s.memuat ? '…' : s.galat || x.stok == null ? '—' : qf(x.stok);
+  return `<i class="sc-stok${x.stok != null && x.stok <= 0 && s && !s.memuat ? ' habis' : ''}" title="${x.stok != null ? 'Stok tersedia: ' + esc(qf(x.stok) + ' ' + x.satuan) : 'Stok tidak tersedia'}">${t}</i>`;
 }
 function pilihCari(i) { const x = CARI.isi[i], f = CARI.pilih; if (!x || !f) return; tutupCari(); f(x.v); }
 $('#scQ').addEventListener('input', gambarCari);

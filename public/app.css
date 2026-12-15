@@ -641,6 +641,13 @@ html[data-tema=gelap]{--tn:#0E2A47;--tn-2:#0B223A}
 #scDaftar li.on,#scDaftar li:hover{background:var(--hover)}
 #scDaftar li[aria-selected=true]{box-shadow:inset 3px 0 0 var(--blue)}
 #scDaftar li.kosong{display:block;cursor:default;color:var(--muted);font-style:italic}
+#smCari:not(.dg-stok) .sc-stokh{display:none}
+#smCari.dg-stok .sc-kepala,#smCari.dg-stok #scDaftar li{grid-template-columns:110px 1fr 84px 66px}
+.sc-kepala .sc-stokh{text-align:right}
+.sc-stok{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink-2)}
+.sc-stok.habis{color:var(--red)}
+.sm-tersedia{display:block;margin-top:4px;font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
+.sm-tersedia.lebih{color:var(--red);font-weight:700}
 .sc-st{justify-self:start;font-style:normal;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--green-50);color:var(--green)}
 .sc-st.mati{background:var(--track);color:var(--muted)}
 

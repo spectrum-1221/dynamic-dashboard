@@ -519,6 +519,30 @@ app.get('/master/:jenis', async (req, res) => {
     kirimJson(req, res, { results: list });
   } catch (e) { balasGalat(res, e); }
 });
+// stok tersedia per produk di satu gudang pada tanggal tertentu (seperti kolom stok di form Zahir):
+// /api/v2/products?warehouse[id]=..&date=.. mengisi quantity.available (satuan dasar produk)
+app.get('/stok', async (req, res) => {
+  const ok = await wajibSample(req, res, 'salah-satu'); if (!ok) return; const { a } = ok;
+  const gudang = String(req.query.gudang || ''), tgl = String(req.query.tanggal || '');
+  if (!/^[\w-]{1,64}$/.test(gudang)) return res.status(400).json({ error: 'Gudang tidak valid' });
+  const tanggal = /^\d{4}-\d{2}-\d{2}$/.test(tgl) ? tgl : new Date().toISOString().slice(0, 10);
+  try {
+    const stok = {}, per = 500;
+    for (let page = 1; page <= 40; page++) {
+      const r = await zfetch(a.url('/api/v2/products', `per_page=${per}&page=${page}&warehouse[id]=${encodeURIComponent(gudang)}&date=${tanggal}`), a.headers);
+      if (r.status >= 300) { if (page > 1) break; return res.status(502).json({ error: 'Stok: ' + (pesanZ(r.json) || 'HTTP ' + r.status) }); }
+      const rows = LAP.listOf(r.json);
+      for (const x of rows) {
+        if (!x || !x.id || x.id in stok || x.is_service || x.is_tracked_as_inventory === false) continue;
+        const q = x.quantity || {}, v = [q.available, q.on_hand].filter(n => n != null && n !== '').map(Number).find(Number.isFinite);
+        stok[x.id] = v === undefined ? null : v;
+      }
+      const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
+      if (rows.length < per || (tp && page >= tp)) break;
+    }
+    kirimJson(req, res, { gudang, tanggal, stok });
+  } catch (e) { balasGalat(res, e); }
+});
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIMPAN_SAMPLE = new Map();   // kunci idempoten → hasil, supaya klik ganda / kirim ulang tidak membuat dua dokumen
 // sumber dokumen Zahir: adj = Inventory Adjustment (Sample In; Sample Out lama), tf = Inventory Transfer / Pindah Gudang (Sample Out),
