@@ -127,7 +127,8 @@ function assertTarget(server, token, opts = {}) {
 }
 // kredensial client bawaan server hanya boleh dikirim ke server Zahir tepercaya
 function clientB64(v, token, server) {
-  v = String(v || '').trim() || (hostTepercaya(hostOf(server)) ? CONFIGURED_CLIENT : '') || (token ? (LOGIN_OF.get(idOf(token)) || {}).client || '' : '');
+  v = String(v || '').trim(); if (v === '[object Object]') v = '';   // sesi lama menyimpan objek client sebagai teks
+  v = v || (hostTepercaya(hostOf(server)) ? CONFIGURED_CLIENT : '') || (token ? (LOGIN_OF.get(idOf(token)) || {}).client || '' : '');
   if (!v) return '';
   return v.includes(':') ? Buffer.from(v).toString('base64') : v;
 }
@@ -198,7 +199,7 @@ app.post('/auth/login', async (req, res) => {
       const noClient = !String(b.client || '').trim() && !CONFIGURED_CLIENT;
       return res.status(r.status === 200 ? 502 : r.status).json({ error: `Login gagal (HTTP ${r.status}): ${msg}` + (noClient && [400, 401, 403].includes(r.status) ? ' — bila email/password sudah benar, isi kolom "Client API Zahir".' : ''), noClient });
     }
-    let issued = ''; try { issued = String(r.headers.get('client') || r.headers.get('x-client') || r.json.client || '').trim(); } catch {}
+    let issued = ''; try { const c = r.headers.get('client') || r.headers.get('x-client') || r.json.client; issued = typeof c === 'string' ? c.trim() : ''; } catch {}
     if (issued && issued === clientB64(b.client, null, server)) issued = '';
     LOGIN_OF.set(idOf(r.json.access_token), { host: hostOf(server), server, at: Date.now(), httpOk: httpPublic, client: issued, user: String(b.username).slice(0, 120) });
     // identitas hanya dipercaya bila Zahir yang memverifikasi password berada di server tepercaya
@@ -334,7 +335,8 @@ app.post('/akses', async (req, res) => {
 });
 
 // ---------- utilitas data ----------
-const pesanZ = j => j?.error?.detail?.message || j?.error?.message || (typeof j?.error === 'string' ? j.error : '') || j?.message || '';
+const teksZ = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? Object.values(v).map(teksZ).filter(Boolean).join('; ') : String(v);
+const pesanZ = j => [j?.error?.detail?.message, j?.error?.message, j?.error?.detail, typeof j?.error === 'string' ? j.error : '', j?.message].map(teksZ).find(Boolean) || '';
 // Data diambil per bulan, satu permintaan per saat (server Zahir memutus koneksi bila diparalelkan)
 const zlib = require('zlib');
 const LAP = require('./laporan');
@@ -658,6 +660,10 @@ app.post('/sample', async (req, res) => {
     // endpoint simpan menurut jenis; khusus penyesuaian: bila server Zahir tidak mengenalnya, coba endpoint "defaults"
     // (hanya bila rute tidak ada: 405, atau 404 tanpa rincian "record not found" — 404 dengan rincian berarti data rujukan tidak ditemukan)
     const sumber = SUMBER_JENIS[b.jenis];
+    // form web Zahir selalu mengirim nomor (next_reference_number dari /defaults); tanpa nomor, Zahir bisa menolak dengan HTTP 425
+    if (sumber !== 'adj' && !payload.number) {
+      try { const d = await zfetch(a.url('/api/v2/defaults/' + SUMBER_S[sumber].split('/').pop()), a.headers); const dd = d.json?.data || d.json || {}; const n = dd.next_reference_number || dd.number; if (d.status < 300 && n) payload.number = String(n); } catch {}
+    }
     let ep = SUMBER_S[sumber], r = await zfetch(a.url(ep), a.headers, 'POST', payload);
     if (sumber === 'adj' && (r.status === 405 || (r.status === 404 && !r.json?.error?.detail))) {
       const r2 = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers, 'POST', payload);
@@ -666,7 +672,8 @@ app.post('/sample', async (req, res) => {
     const doc = r.json?.data && !r.json.id ? r.json.data : r.json;
     if (r.status >= 300 || !doc || !doc.id) {
       console.warn(`[sample] gagal (${ep}, HTTP ${r.status}) oleh ${izin.email || a.user || '-'}:`, JSON.stringify(r.json).slice(0, 500));
-      return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak (HTTP ${r.status}): ${pesanZ(r.json) || (doc && !doc.id ? 'dokumen tidak dibuat' : 'tanpa pesan')}`, detail: r.json?.error?.detail || undefined });
+      const sibuk = r.status === 425 ? ` (nomor ${payload.number || 'otomatis'}). Cek dulu di Zahir apakah dokumennya sudah terbentuk; bila belum, tunggu sebentar lalu simpan lagi.` : '';
+      return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak (HTTP ${r.status}): ${pesanZ(r.json) || (doc && !doc.id ? 'dokumen tidak dibuat' : 'tanpa pesan')}${sibuk}`, detail: r.json?.error?.detail || undefined });
     }
     const hasil = { id: doc.id, sumber, nomor: doc.number || '', status: statusDok(doc), tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
     console.log(`[sample] ${AWAL_S[b.jenis]} ${hasil.nomor} dibuat oleh ${izin.email || a.user || '-'}`);
