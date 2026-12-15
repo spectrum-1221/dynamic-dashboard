@@ -596,7 +596,8 @@ function payloadSampleLain(b, sumber, salah, id) {
     return o;
   });
   const tambahan = String(b.deskripsi || '').trim().replace(DESK_SAMPLE_X, '').slice(0, 220);
-  const p = { date: b.tanggal, description: AWAL_S[b.jenis] + (tambahan ? ', ' + tambahan : ''), line_items, status: 'draft' };
+  // Inventory Consumption berstatus draft tidak terbentuk di Zahir (POST membalas 400 "tidak dapat ditemukan"); form web Zahir memakai "submitted"
+  const p = { date: b.tanggal, description: AWAL_S[b.jenis] + (tambahan ? ', ' + tambahan : ''), line_items, status: sumber === 'pakai' ? 'submitted' : 'draft' };
   if (tf) Object.assign(p, { origin_warehouse: gudang, destination_warehouse: ke }); else p.warehouse = gudang;
   const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
   if (departemen) p.department = departemen; if (proyek) p.project = proyek;
@@ -635,6 +636,7 @@ app.put('/sample/:id', async (req, res) => {
   try {
     const b = req.body || {}, sumber = String(b.sumber || 'adj'), lama = await ambilDokSample(a, izin, req.params.id, sumber), payload = payloadSample(b, sumber);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
+    if (sumber === 'pakai') delete payload.status;   // ubah isi saja, status dokumen tetap
     payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Koreksi';   // Zahir mewajibkan alasan saat dokumen diubah
     const url = a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(lama.id));
     let r = await zfetch(url, a.headers, 'PUT', payload);

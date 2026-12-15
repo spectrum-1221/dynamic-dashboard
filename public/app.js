@@ -1146,7 +1146,7 @@ function pgTransfer(all) {
 // Sample In / Sample Out (dokumen Inventory Adjustment yang dibuat dari dashboard)
 const JENIS_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' };
 // status dokumen Zahir → label Indonesia
-const STATUS_S = s => { const k = String(s || '').toLowerCase(); return !k ? '—' : /draft/.test(k) ? 'Draft' : /await|wait|pending|menunggu/.test(k) ? 'Menunggu persetujuan' : /approv|setuju/.test(k) ? 'Disetujui' : /reject|tolak/.test(k) ? 'Ditolak' : /void|batal/.test(k) ? 'Batal' : s; };
+const STATUS_S = s => { const k = String(s || '').toLowerCase(); return !k ? '—' : /draft/.test(k) ? 'Draft' : /await|wait|pending|menunggu|submit/.test(k) ? 'Menunggu persetujuan' : /approv|setuju/.test(k) ? 'Disetujui' : /reject|tolak/.test(k) ? 'Ditolak' : /void|batal/.test(k) ? 'Batal' : s; };
 const badgeStatusS = s => { const t = STATUS_S(s); return `<span class="st sm-st ${t === 'Draft' ? 'st-draft' : t === 'Disetujui' ? 'st-approved' : t === 'Ditolak' || t === 'Batal' ? 'st-rejected' : t === '—' ? '' : 'st-tunggu'}">${esc(t)}</span>`; };
 const kolEditS = () => IZIN && IZIN.sampleEdit ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" data-sm-sumber="${esc(r.sumber || 'adj')}" title="Ubah transaksi ini">Edit</button>` }] : [];
 const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : j === 'pakai' ? 'tunggu' : 'rejected'}">${JENIS_S[j] || j}</span>`;

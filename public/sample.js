@@ -91,7 +91,7 @@ async function bukaSample(jenis, dok = null) {
     if (IZIN.terbatas && !m.proyek.length) $('#smErr').textContent = 'Proyek Anda tidak ditemukan di Zahir. Hubungi Admin dashboard.';
     $('#smNomor').placeholder = sumber === 'adj' && b.number ? 'Otomatis (mis. ' + b.number + ')' : 'Otomatis dari Zahir';
     if (dok) isiDariDokumen(m, dok); else { deskBawaan(); tambahBaris(); }
-    $('#smSub').textContent = dok ? `Status di Zahir: ${STATUS_S(dok.status)} · perubahan disimpan ke dokumen yang sama.` : 'Dokumen dibuat di Zahir sebagai Draft, atas nama akun yang sedang login.';
+    $('#smSub').textContent = dok ? `Status di Zahir: ${STATUS_S(dok.status)} · perubahan disimpan ke dokumen yang sama.` : `Dokumen dibuat di Zahir sebagai ${sumber === 'pakai' ? 'Submitted (menunggu persetujuan)' : 'Draft'}, atas nama akun yang sedang login.`;
     hiasPilih(); $('#smSimpan').disabled = false; muatStok();
   } catch (e) { $('#smSub').textContent = ''; $('#smErr').textContent = 'Data master tidak bisa diambil: ' + e.message; }
 }
@@ -195,7 +195,7 @@ $('#fSample').addEventListener('submit', async e => {
     if (tf) { smSimpanan.set('gudangAsal', $('#smGudang').value); smSimpanan.set('keGudang', $('#smKeGudang').value); } else smSimpanan.set('gudang', $('#smGudang').value); smSimpanan.set('dept', $('#smDept').value); smSimpanan.set('proyek', $('#smProyek').value);
     if (isi[0]?.akun) smSimpanan.set('akun.' + SM.jenis, isi[0].akun);
     $('#dlgSample').close();
-    toast(SM.edit ? `Perubahan ${r.nomor || SM.edit.nomor || ''} tersimpan di Zahir` : `${nama} tersimpan di Zahir sebagai Draft${r.nomor ? ': ' + r.nomor : ''}`);
+    toast(SM.edit ? `Perubahan ${r.nomor || SM.edit.nomor || ''} tersimpan di Zahir` : `${nama} tersimpan di Zahir (${r.status ? STATUS_S(r.status) : SM.sumber === 'pakai' ? 'Menunggu persetujuan' : 'Draft'})${r.nomor ? ': ' + r.nomor : ''}`);
     // riwayat sample diambil ulang supaya dokumen baru langsung terlihat
     for (const k of [...CACHE.keys()]) if (k.includes('|lap:sample|')) CACHE.delete(k);
     if (HAL && HAL.cq === 'lap:sample') tampil();
