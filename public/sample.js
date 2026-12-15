@@ -116,8 +116,20 @@ function tambahBaris() {
   gambarBaris();
   const bt = $$('#smBaris [data-produk]'); if (bt.length) bt[bt.length - 1].focus();
 }
+// Sample In: harga pokok per baris (bisa diubah) dan total, seperti form Penyesuaian Zahir.
+// b.hargaAsli = harga yang diketik / dari dokumen; kosong = otomatis dari HPP produk × konversi satuan
+const pakaiHarga = () => SM.jenis === 'in';
+const hargaBaris = b => b.hargaAsli !== undefined && b.hargaAsli !== '' ? num(b.hargaAsli) : num(hargaOtomatis(b));
+const rp2 = v => 'Rp ' + num(v).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+function tulisTotal() {
+  if (!pakaiHarga()) { $('#smKaki').innerHTML = ''; return; }
+  let jml = 0;
+  $$('#smBaris tr[data-i]').forEach(tr => { const b = SM.baris[+tr.dataset.i], el = tr.querySelector('.sm-total'); if (!b || !el) return; const t = b.produk ? qtyEfektif(b) * hargaBaris(b) : 0; jml += t; el.textContent = rp2(t); });
+  $('#smKaki').innerHTML = `<tr><td></td><td colspan="${pakaiAkun() ? 5 : 4}" class="num">Total</td><td class="num sm-total">${rp2(jml)}</td><td></td></tr>`;
+}
 function gambarBaris() {
-  const m = SM.master, keluar = keluarS(), akun = pakaiAkun();
+  const m = SM.master, keluar = keluarS(), akun = pakaiAkun(), harga = pakaiHarga();
+  $('#smThHarga').classList.toggle('hide', !harga); $('#smThTotal').classList.toggle('hide', !harga);
   $('#smBaris').innerHTML = SM.baris.map((b, i) => {
     return `<tr data-i="${i}">
       <td class="muted">${i + 1}</td>
@@ -125,10 +137,10 @@ function gambarBaris() {
       ${akun ? `<td><select data-f="akun" data-cari="akun">${opsi(m.akun, b.akun, '— pilih akun —')}</select></td>` : ''}
       <td class="num"><span class="sm-qty${keluar ? ' keluar' : ''}">${keluar ? '<i aria-hidden="true">−</i>' : '<i aria-hidden="true">+</i>'}<input data-f="qty" type="number"${keluar ? '' : ' min="0"'} step="any" inputmode="decimal" value="${esc(b.qty)}" placeholder="0" aria-label="${keluar ? 'Jumlah keluar' : 'Jumlah masuk'}"></span><small class="sm-tersedia"></small></td>
       <td><select data-f="satuan"${b.produk ? '' : ' disabled'}>${b.produk ? b.produk.units.map(u => `<option value="${esc(u.id)}"${u.id === b.satuan ? ' selected' : ''}>${esc(u.name)}</option>`).join('') : '<option value="">—</option>'}</select></td>
-      <!-- harga pokok tidak diisi di sini: Zahir mengisinya otomatis -->
+      ${harga ? `<td class="num"><input data-f="harga" type="number" min="0" step="any" inputmode="decimal" value="${b.produk ? esc(String(hargaBaris(b))) : ''}" placeholder="0" aria-label="Harga pokok"${b.produk ? '' : ' disabled'} title="Harga pokok per satuan. Otomatis dari HPP produk; boleh diubah."></td><td class="num sm-total"></td>` : ''}
       <td><button class="icon-btn sm-hapus" type="button" data-hapus="${i}" aria-label="Hapus baris" title="Hapus baris"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></td></tr>`;
   }).join('');
-  hiasPilih($('#smBaris')); segarkanStok();
+  hiasPilih($('#smBaris')); segarkanStok(); tulisTotal();
 }
 // jumlah yang diketik: Sample Out / Pemakaian boleh diisi 1 atau -1 (dua-duanya = keluar 1); Sample In harus positif
 const qtyEfektif = b => keluarS() ? Math.abs(num(b.qty)) : num(b.qty);
@@ -142,12 +154,13 @@ const labelProduk = p => (p.code && p.code !== p.name ? p.code + ' — ' : '') +
 
 $('#smBaris').addEventListener('input', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
-  if (f === 'qty') { b.qty = e.target.value; const el = tr.querySelector('.sm-tersedia'); if (el) tulisTersedia(b, el); }
+  if (f === 'qty') { b.qty = e.target.value; const el = tr.querySelector('.sm-tersedia'); if (el) tulisTersedia(b, el); tulisTotal(); }
+  if (f === 'harga') { b.hargaAsli = e.target.value; tulisTotal(); }
 });
 $('#smBaris').addEventListener('change', e => {
   const tr = e.target.closest('tr'); if (!tr) return; const b = SM.baris[+tr.dataset.i], f = e.target.dataset.f;
   if (f === 'akun' || f === 'satuan') b[f] = e.target.value;
-  if (f === 'satuan') { delete b.hargaAsli; const el = tr.querySelector('.sm-tersedia'); if (el) tulisTersedia(b, el); }   // satuan berubah: harga pokok lama tidak berlaku lagi
+  if (f === 'satuan') { delete b.hargaAsli; const el = tr.querySelector('.sm-tersedia'); if (el) tulisTersedia(b, el); const h = tr.querySelector('[data-f=harga]'); if (h) h.value = String(hargaBaris(b)); tulisTotal(); }   // satuan berubah: harga pokok lama tidak berlaku lagi
 });
 $('#smBaris').addEventListener('click', e => {
   const h = e.target.closest('[data-hapus]'); if (!h) return;

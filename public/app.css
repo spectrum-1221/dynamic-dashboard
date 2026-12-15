@@ -508,6 +508,7 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 /* input Sample In / Sample Out */
 #askTxt{white-space:pre-line}
 .aksi-sample{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+#dlgSample.dlg.wide{width:min(1280px,calc(100vw - 32px))}
 #dlgSample form{display:flex;flex-direction:column;max-height:86vh}
 .sm-isi{padding:14px 22px 6px;overflow:auto}
 .sm-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px}
@@ -520,6 +521,9 @@ html[data-tema=gelap] .login-brand span{color:#F07A66}
 .sm-tbl .sm-produk{min-width:240px}
 .sm-tbl select[data-f=akun]{min-width:200px}
 .sm-tbl select[data-f=satuan]{width:100px}
+.sm-tbl td.num input[data-f=harga]{width:130px}
+.sm-tbl .sm-total{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+#smKaki td{font-weight:800;border-top:2px solid var(--line);padding-top:10px}
 .sm-tambah{margin-top:10px;width:100%;justify-content:center;border-style:dashed}
 .sm-hapus{color:var(--red)}
 .sm-kaki{padding:10px 22px 16px;margin:0;border-top:1px solid var(--line)}

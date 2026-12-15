@@ -216,8 +216,9 @@
         <label class="sm-f">Proyek (salesman)<select id="smProyek" data-cari="proyek"></select></label>
       </div>
       <div class="tbl-wrap sm-tbl"><table class="tbl">
-        <thead><tr><th>#</th><th>Produk</th><th id="smThAkun">Akun</th><th class="num">Jumlah</th><th>Satuan</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>Produk</th><th id="smThAkun">Akun</th><th class="num">Jumlah</th><th>Satuan</th><th class="num" id="smThHarga">Harga Pokok</th><th class="num" id="smThTotal">Total</th><th></th></tr></thead>
         <tbody id="smBaris"></tbody>
+        <tfoot id="smKaki"></tfoot>
       </table></div>
       <button class="btn small sm-tambah" type="button" id="smTambah">+ Tambah baris baru</button>
       <div id="smCari" class="sm-panel sm-cari" hidden><div class="sc-atas"><input type="search" id="scQ" placeholder="Cari kode / nama…" autocomplete="off" aria-label="Cari"><button type="button" class="btn small" id="scSegar" title="Muat ulang daftar dari Zahir" aria-label="Muat ulang dari Zahir"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></svg></button></div><div class="sc-kepala"><span>Kode</span><span>Nama</span><span class="sc-stokh">Stok</span><span>Status</span></div><ul id="scDaftar" role="listbox"></ul></div>
