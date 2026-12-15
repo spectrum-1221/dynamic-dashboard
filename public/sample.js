@@ -54,10 +54,10 @@ function tulisTersedia(b, el) {
   if (b.produk && b.produk.stok !== false && SM.stok) {
     const v = stokProduk(b.produk.id), sat = b.produk.units.find(x => x.id === b.satuan);
     if (SM.stok.memuat) t = 'Stok: memuat…';
-    else if (SM.stok.galat) t = 'Stok: tidak terbaca';
+    else if (SM.stok.galat) { t = 'Stok: tidak terbaca'; el.title = SM.stok.galat; }
     else if (v != null) { const k = v / satuanKonv(b); t = 'Tersedia: ' + qf(k) + (sat ? ' ' + sat.name : ''); lebih = keluarS() && qtyEfektif(b) > k + 1e-9; }
   }
-  el.textContent = t; el.classList.toggle('lebih', lebih); el.title = lebih ? 'Jumlah melebihi stok tersedia di gudang' + (SM.sumber === 'tf' ? ' asal' : '') : '';
+  el.textContent = t; el.classList.toggle('lebih', lebih); if (!(SM.stok && SM.stok.galat)) el.title = lebih ? 'Jumlah melebihi stok tersedia di gudang' + (SM.sumber === 'tf' ? ' asal' : '') : '';
 }
 $('#smGudang').addEventListener('change', muatStok);
 $('#smTanggal').addEventListener('change', muatStok);

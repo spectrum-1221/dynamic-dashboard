@@ -649,6 +649,24 @@ app.put('/sample/:id', async (req, res) => {
     res.json({ id: doc?.id || lama.id, nomor: doc?.number || lama.number || '', status: statusDok(doc) });
   } catch (e) { balasGalat(res, e); }
 });
+// Zahir memproses pindah gudang / pemakaian di belakang: POST bisa gagal (400 "... dengan 'id : X' tidak dapat ditemukan",
+// atau 425 "sedang diproses") padahal dokumennya tetap terbentuk. Sebelum melapor gagal, cek apakah dokumennya sudah ada.
+const jeda = ms => new Promise(r => setTimeout(r, ms));
+async function cariTerbentuk(a, ep, r, payload) {
+  if (![400, 404, 409, 425, 500, 502, 503, 504].includes(r.status)) return null;
+  const pesan = pesanZ(r.json), m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(pesan);
+  for (let i = 0; i < 6; i++) {
+    await jeda(i ? 2000 : 1200);
+    try {
+      if (m) { const g = await zfetch(a.url(ep + '/' + m[1]), a.headers); const d = g.json?.data && !g.json.id ? g.json.data : g.json; if (g.status < 300 && d && d.id) return d; }
+      if (payload.number) {
+        const g = await zfetch(a.url(ep, new URLSearchParams({ search: payload.number, per_page: 20 }).toString()), a.headers);
+        const d = g.status < 300 && LAP.listOf(g.json).find(x => x && x.id && String(x.number || '') === payload.number); if (d) return d;
+      }
+    } catch {}
+  }
+  return null;
+}
 app.post('/sample', async (req, res) => {
   const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
   try {
@@ -669,10 +687,14 @@ app.post('/sample', async (req, res) => {
       const r2 = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers, 'POST', payload);
       if (r2.status !== 404 && r2.status !== 405) { r = r2; ep = '/api/v2/defaults/inventory_adjustments'; }
     }
-    const doc = r.json?.data && !r.json.id ? r.json.data : r.json;
+    let doc = r.json?.data && !r.json.id ? r.json.data : r.json;
+    if ((r.status >= 300 || !doc || !doc.id) && sumber !== 'adj') {
+      const ada = await cariTerbentuk(a, ep, r, payload);
+      if (ada) { console.warn(`[sample] ${ep} HTTP ${r.status} tetapi dokumen ${ada.number || ada.id} terbentuk:`, pesanZ(r.json)); doc = ada; r = { status: 200, json: ada }; }
+    }
     if (r.status >= 300 || !doc || !doc.id) {
       console.warn(`[sample] gagal (${ep}, HTTP ${r.status}) oleh ${izin.email || a.user || '-'}:`, JSON.stringify(r.json).slice(0, 500));
-      const sibuk = r.status === 425 ? ` (nomor ${payload.number || 'otomatis'}). Cek dulu di Zahir apakah dokumennya sudah terbentuk; bila belum, tunggu sebentar lalu simpan lagi.` : '';
+      const sibuk = sumber !== 'adj' ? ` (nomor ${payload.number || 'otomatis'}). Cek dulu di Zahir apakah dokumennya sudah terbentuk; bila belum, tunggu sebentar lalu simpan lagi.` : '';
       return res.status(r.status >= 400 ? (r.status === 401 ? 403 : r.status) : 502).json({ error: `Zahir menolak (HTTP ${r.status}): ${pesanZ(r.json) || (doc && !doc.id ? 'dokumen tidak dibuat' : 'tanpa pesan')}${sibuk}`, detail: r.json?.error?.detail || undefined });
     }
     const hasil = { id: doc.id, sumber, nomor: doc.number || '', status: statusDok(doc), tanggal: doc.date || payload.date, total_qty: doc.total_quantity ?? payload.line_items.reduce((s, x) => s + x.quantity, 0), endpoint: ep };
