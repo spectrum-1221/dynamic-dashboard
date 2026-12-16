@@ -445,7 +445,7 @@ async function pembelianPerPemasok(a, d1, d2, segar) {
   // total semua pemasok dulu: bila periode ini tanpa pembelian, tidak perlu memanggil per pemasok
   const total = await semuaHalaman(a, ep, rentang);
   if (!total.length) return { rows: [], pemasok: 0 };
-  let ps = PEMASOK.get(co);
+  let ps = PEMASOK.get(co + '|' + d1 + '|' + d2) || PEMASOK.get(co), sumberFaktur = false;
   if (!ps || segar && Date.now() - ps.at > 60000 || Date.now() - ps.at > 600000) {
     // beberapa cara berurutan; berhenti di yang pertama memberi hasil. Cara terakhir: semua kontak, disaring yang bertanda pemasok.
     const cara = [['isort[name]=1&is_supplier=true', 100, null], ['is_supplier=true', 50, null], ['isort[name]=1', 100, x => x.is_supplier === true || x.is_supplier === 1 || /supplier|pemasok|vendor/i.test(JSON.stringify(x.type || x.contact_type || x.classification || ''))]];
@@ -457,9 +457,18 @@ async function pembelianPerPemasok(a, d1, d2, segar) {
       diag.push(`${qs}: HTTP ${info.status ?? '?'}, kunci [${info.kunci || ''}], count ${info.count ?? ''}${info.pesan ? ', ' + info.pesan : ''}${info.galat ? ', ' + info.galat : ''} → ${list.length}`);
       if (list.length) break;
     }
+    // kontak bisa tidak terbaca lewat API (count 0 walau tanpa filter): ambil pemasok dari laporan faktur pembelian periode ini
+    if (!list.length) {
+      try {
+        const mentah = await lapHalaman(a, 'pembelianFaktur', d1, d2, { segar });
+        const m = new Map(); for (const r of LAP.seragam(mentah.flatMap(x => LAP.pecah(x)), {})) if (UUID.test(String(r.customer_id || ''))) m.set(r.customer_id, { id: r.customer_id, code: r.kode_pelanggan || '', name: r.nama_pelanggan || '' });
+        list = [...m.values()]; sumberFaktur = true;
+        diag.push(`faktur pembelian: ${mentah.length} baris → ${list.length} pemasok`);
+      } catch (e) { diag.push('faktur pembelian: ' + e.message); }
+    }
     console.log('[pembelian] daftar pemasok: ' + diag.join(' | '));
     if (!list.length) throw Object.assign(new Error('Daftar pemasok dari Zahir kosong. Jawaban Zahir — ' + diag.join(' ; ')), { status: 502 });
-    PEMASOK.set(co, ps = { at: Date.now(), list });
+    PEMASOK.set(sumberFaktur ? co + '|' + d1 + '|' + d2 : co, ps = { at: Date.now(), list });   // dari faktur: hanya berlaku untuk rentang ini
   }
   const rows = [], dibeli = new Map();
   for (const sup of ps.list) {   // berurutan: Zahir memutus permintaan paralel

@@ -12,6 +12,8 @@ const LAPORAN = {
   // pembelian per pemasok: laporan Produk Dibeli (satu baris per produk, tanpa tanggal & pemasok), diambil per pemasok
   // dengan filter supplier[id] — lihat server.js pembelianPerPemasok. Bentuk respons terverifikasi: product, category, unit, quantity, purchase_amount.
   pembelian: { ep: '/api/v2/reports/product_purchased', query: {}, period: ['daily'], khusus: true },
+  // cadangan sumber daftar pemasok bila /api/v2/contacts tidak terbaca; tidak bisa diminta langsung
+  pembelianFaktur: { ep: '/api/v2/reports/purchases_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   // riwayat Sample In / Sample Out yang dibuat dari dashboard: dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…"
   sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },
   // sejak Sample Out = Pindah Gudang dan ada Sample Pemakaian (Inventory Consumption); dibaca bersama "sample", tidak bisa diminta langsung
