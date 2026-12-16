@@ -430,8 +430,9 @@ async function semuaHalaman(a, ep, qs, maksHal = 40) {
     const r = await zfetch(a.url(ep, `${qs}&per_page=500&page=${page}`), a.headers);
     if (r.status >= 300) { if (page > 1) break; throw Object.assign(new Error(`${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}`), { status: r.status === 401 ? 401 : 502 }); }
     const rows = LAP.listOf(r.json); hasil.push(...rows);
-    const pc = r.json?.page_context || {}, tp = Number(pc.total_pages) || 0;
-    if (rows.length < 500 || (tp && page >= tp)) break;
+    // Zahir bisa membatasi per_page (mis. 100): ikuti total_pages bila ada, bukan jumlah baris per halaman
+    const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
+    if (!rows.length || (tp ? page >= tp : rows.length < 500)) break;
   }
   return hasil;
 }
@@ -446,6 +447,7 @@ async function pembelianPerPemasok(a, d1, d2, segar) {
   let ps = PEMASOK.get(co);
   if (!ps || segar && Date.now() - ps.at > 60000 || Date.now() - ps.at > 600000) {
     const list = (await semuaHalaman(a, '/api/v2/contacts', 'is_supplier=true&isort[name]=1')).filter(x => x && x.id).map(x => ({ id: x.id, code: x.code || '', name: x.name || x.company_name || '' }));
+    if (!list.length) throw Object.assign(new Error('Daftar pemasok kosong dari /api/v2/contacts?is_supplier=true'), { status: 502 });
     PEMASOK.set(co, ps = { at: Date.now(), list });
   }
   const rows = [], dibeli = new Map();
@@ -457,6 +459,9 @@ async function pembelianPerPemasok(a, d1, d2, segar) {
   // selisih total vs jumlah per pemasok (mis. pemasok yang sudah dihapus / tidak terbaca) dicatat sebagai "(pemasok lain)"
   for (const x of total) { const b = baris(x, { id: '_lain', code: '', name: '(pemasok lain)' }), m = dibeli.get(b.product_id + '|' + b.satuan) || { qty: 0, nilai: 0 };
     b.qty -= m.qty; b.nilai -= m.nilai; if (Math.abs(b.qty) > 1e-6 || Math.abs(b.nilai) > 0.5) rows.push(b); }
+  const ada = new Set(rows.map(r => r.contact_id)).size;
+  for (const r of rows) if (r.contact_id === '_lain') r.kode_pelanggan = `${ps.list.length} pemasok dicek, ${ada - (rows.some(x => x.contact_id === '_lain') ? 1 : 0)} ada pembelian`;
+  console.log(`[pembelian] ${d1}..${d2}: ${ps.list.length} pemasok dicek, ${ada} dengan pembelian`);
   return { rows, pemasok: ps.list.length };
 }
 app.get('/laporan/:jenis', async (req, res) => {
@@ -565,7 +570,7 @@ app.get('/master/:jenis', async (req, res) => {
       const rows = LAP.listOf(r.json); let baru = 0;
       for (const x of rows) if (x && x.id && !lihat.has(x.id)) { lihat.add(x.id); mentah.push(x); baru++; }
       const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
-      if (!baru || rows.length < per || (tp && page >= tp)) break;   // halaman terakhir, atau API mengabaikan page
+      if (!baru || (tp ? page >= tp : rows.length < per)) break;   // halaman terakhir (ikuti total_pages: Zahir bisa membatasi per_page), atau API mengabaikan page
     }
     let list = mentah.map(x => ringkasMaster(jenis, x));
     // bila Zahir mengabaikan parameter search, saring di sini
@@ -595,7 +600,7 @@ app.get('/stok', async (req, res) => {
         stok[x.id] = v === undefined ? null : v;
       }
       const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
-      if (rows.length < per || (tp && page >= tp)) break;
+      if (!rows.length || (tp ? page >= tp : rows.length < per)) break;
     }
     kirimJson(req, res, { gudang, tanggal, stok });
   } catch (e) { balasGalat(res, e); }
