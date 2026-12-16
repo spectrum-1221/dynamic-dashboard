@@ -9,6 +9,8 @@ const LAPORAN = {
   penawaran: { ep: '/api/v2/sales_quotations', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true },
   penjualan: { ep: '/api/v2/reports/sales_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   pindah: { ep: '/api/v2/reports/inventory_transfer_detail', query: {}, period: ['daily', null] },
+  // faktur pembelian: bentuk sama dengan laporan faktur penjualan (pemasok dipetakan ke kolom pelanggan)
+  pembelian: { ep: '/api/v2/reports/purchases_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   // riwayat Sample In / Sample Out yang dibuat dari dashboard: dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…"
   sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },
   // sejak Sample Out = Pindah Gudang dan ada Sample Pemakaian (Inventory Consumption); dibaca bersama "sample", tidak bisa diminta langsung
@@ -61,9 +63,10 @@ const K = {
   tanggal: ['date', 'transaction_date', 'tanggal', 'transaction.date', 'induk.date', 'induk.transaction_date', 'induk.tanggal'],
   nomor: ['number', 'transaction_number', 'transaction.number', 'nomor', 'nojurnal', 'no', 'document_number', 'induk.number', 'induk.transaction_number', 'induk.nomor', 'induk.nojurnal'],
   status: ['status.name', 'status', 'transaction_status', 'induk.status.name', 'induk.status'],
-  customer_id: ['customer.id', 'contact.id', 'induk.customer.id', 'induk.contact.id'],
-  kode_pelanggan: ['customer.code', 'contact.code', 'customer_code', 'contact_code', 'induk.customer.code', 'induk.contact.code'],
-  nama_pelanggan: ['customer.name', 'contact.name', 'customer_name', 'contact_name', 'customer.company_name', 'nama_pelanggan', 'customer', 'contact', 'induk.customer.name', 'induk.contact.name', 'induk.customer_name', 'induk.contact_name'],
+  customer_id: ['customer.id', 'contact.id', 'supplier.id', 'vendor.id', 'induk.customer.id', 'induk.contact.id', 'induk.supplier.id'],
+  kode_pelanggan: ['customer.code', 'contact.code', 'supplier.code', 'vendor.code', 'customer_code', 'contact_code', 'supplier_code', 'induk.customer.code', 'induk.contact.code', 'induk.supplier.code'],
+  nama_pelanggan: ['customer.name', 'contact.name', 'supplier.name', 'vendor.name', 'customer_name', 'contact_name', 'supplier_name', 'vendor_name', 'customer.company_name', 'nama_pelanggan', 'nama_pemasok', 'customer', 'contact', 'supplier',
+    'induk.customer.name', 'induk.contact.name', 'induk.supplier.name', 'induk.customer_name', 'induk.contact_name', 'induk.supplier_name'],
   // Salesman = PROYEK Zahir (tiap salesman dibuatkan satu proyek). Dipakai juga untuk otorisasi Tim & Akses (cakupan tim/sendiri),
   // jadi id proyek didahulukan; nama proyek hanya cadangan bila id tidak ada di respons.
   salesman_id: ['project.id', 'project_id', 'induk.project.id', 'induk.project_id'],

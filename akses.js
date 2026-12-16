@@ -6,13 +6,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const MENU = ['analitik', 'penawaran', 'pelanggan', 'barang', 'diminta', 'sample'];
+const MENU = ['analitik', 'penawaran', 'pelanggan', 'barang', 'diminta', 'pembelian', 'sample'];
 // Hak akses (ACL) per PERAN yang diatur Admin di menu Tim & Akses. Tiap peran menentukan:
 //  menu yang boleh dibuka, cakupan data (semua / hanya proyek sendiri), ekspor, input sample, edit sample, kelola akses.
 // Email di ADMIN_EMAILS selalu Admin penuh (tidak bisa dikunci dari pengaturan).
 const CAKUPAN = ['semua', 'sendiri'];
 // menu yang boleh meminta tiap laporan
-const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], sample: ['sample'] };
+const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], pembelian: ['pembelian'], sample: ['sample'] };
 const PERAN_BAWAAN = () => [
   { id: 'admin', nama: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true, sampleEdit: true, akses: true },
   { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: false, sampleEdit: false, akses: false },

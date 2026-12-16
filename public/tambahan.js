@@ -83,7 +83,7 @@ function cetakPdf() {
 /* ================= TIM & AKSES ================= */
 // Hak akses per peran (ACL): matriks peran × menu & izin, lalu tiap email diberi satu peran.
 let AK = null, AK_PROYEK = [], AK_UBAH = false;
-const AK_MENU = [['analitik', 'Analitik'], ['penawaran', 'Penawaran Harga'], ['pelanggan', 'Top Pelanggan'], ['barang', 'Top Barang'], ['diminta', 'Barang Diminta'], ['sample', 'Sample']];
+const AK_MENU = [['analitik', 'Analitik'], ['penawaran', 'Penawaran Harga'], ['pelanggan', 'Top Pelanggan'], ['barang', 'Top Barang'], ['diminta', 'Barang Diminta'], ['pembelian', 'Top Pembelian'], ['sample', 'Sample']];
 const AK_IZIN = [['ekspor', 'Ekspor & cetak'], ['sample', 'Input sample'], ['sampleEdit', 'Edit sample'], ['akses', 'Kelola akses']];
 async function bukaAkses() {
   const el = $('#aksesIsi');
