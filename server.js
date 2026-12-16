@@ -422,6 +422,43 @@ async function ambilSaring(a, jenis, d1, d2, { segar = false, cepat = false } = 
   }
   return { mentah, rinci };
 }
+// ---- Top Pembelian per pemasok: /api/v2/reports/product_purchased?supplier[id]=… untuk tiap pemasok ----
+const PEMASOK = new Map(), BELI_SIMPAN = new Map();   // daftar pemasok per perusahaan (10 menit); hasil per pemasok & rentang (2 menit)
+async function semuaHalaman(a, ep, qs, maksHal = 40) {
+  const hasil = [];
+  for (let page = 1; page <= maksHal; page++) {
+    const r = await zfetch(a.url(ep, `${qs}&per_page=500&page=${page}`), a.headers);
+    if (r.status >= 300) { if (page > 1) break; throw Object.assign(new Error(`${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}`), { status: r.status === 401 ? 401 : 502 }); }
+    const rows = LAP.listOf(r.json); hasil.push(...rows);
+    const pc = r.json?.page_context || {}, tp = Number(pc.total_pages) || 0;
+    if (rows.length < 500 || (tp && page >= tp)) break;
+  }
+  return hasil;
+}
+async function pembelianPerPemasok(a, d1, d2, segar) {
+  const co = idOf(a.base, a.headers.slug, a.headers.company, a.url('')), rentang = `period=daily&date[$gte]=${d1}&date[$lte]=${d2}`;
+  const ep = LAP.LAPORAN.pembelian.ep, baris = (x, sup) => ({ tanggal: d1, nomor: '', transaction_id: sup.id, contact_id: sup.id, kode_pelanggan: sup.code || '', nama_pelanggan: sup.name || '',
+    product_id: String(x.product?.id || x.product?.code || ''), kode_produk: String(x.product?.code || ''), nama_produk: String(x.product?.name || ''), kelompok: String(x.category?.name || ''),
+    satuan: String(x.unit?.name || x.unit?.code || ''), qty: Number(x.quantity) || 0, nilai: Number(x.purchase_amount ?? x.amount) || 0 });
+  // total semua pemasok dulu: bila periode ini tanpa pembelian, tidak perlu memanggil per pemasok
+  const total = await semuaHalaman(a, ep, rentang);
+  if (!total.length) return { rows: [], pemasok: 0 };
+  let ps = PEMASOK.get(co);
+  if (!ps || segar && Date.now() - ps.at > 60000 || Date.now() - ps.at > 600000) {
+    const list = (await semuaHalaman(a, '/api/v2/contacts', 'is_supplier=true&isort[name]=1')).filter(x => x && x.id).map(x => ({ id: x.id, code: x.code || '', name: x.name || x.company_name || '' }));
+    PEMASOK.set(co, ps = { at: Date.now(), list });
+  }
+  const rows = [], dibeli = new Map();
+  for (const sup of ps.list) {   // berurutan: Zahir memutus permintaan paralel
+    const k = co + '|' + sup.id + '|' + d1 + '|' + d2; let isi = BELI_SIMPAN.get(k);
+    if (!isi || segar || Date.now() - isi.at > 120000) { isi = { at: Date.now(), rows: await semuaHalaman(a, ep, `${rentang}&supplier[id]=${encodeURIComponent(sup.id)}`) }; BELI_SIMPAN.set(k, isi); if (BELI_SIMPAN.size > 5000) BELI_SIMPAN.delete(BELI_SIMPAN.keys().next().value); }
+    for (const x of isi.rows) { const b = baris(x, sup); if (!b.qty && !b.nilai) continue; rows.push(b); const kk = b.product_id + '|' + b.satuan, m = dibeli.get(kk) || { qty: 0, nilai: 0 }; m.qty += b.qty; m.nilai += b.nilai; dibeli.set(kk, m); }
+  }
+  // selisih total vs jumlah per pemasok (mis. pemasok yang sudah dihapus / tidak terbaca) dicatat sebagai "(pemasok lain)"
+  for (const x of total) { const b = baris(x, { id: '_lain', code: '', name: '(pemasok lain)' }), m = dibeli.get(b.product_id + '|' + b.satuan) || { qty: 0, nilai: 0 };
+    b.qty -= m.qty; b.nilai -= m.nilai; if (Math.abs(b.qty) > 1e-6 || Math.abs(b.nilai) > 0.5) rows.push(b); }
+  return { rows, pemasok: ps.list.length };
+}
 app.get('/laporan/:jenis', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
   const jenis = req.params.jenis; if (!LAP.LAPORAN[jenis]) return res.status(404).json({ error: 'Laporan tidak dikenal' });
@@ -432,6 +469,10 @@ app.get('/laporan/:jenis', async (req, res) => {
   // cepat=1: hanya daftar dokumen (rincian yang sudah tersimpan tetap dipakai; sisanya ditandai qty belum termuat). segar=1: lewati simpanan daftar.
   const cepat = req.query.cepat === '1', segar = req.query.segar === '1', t0 = Date.now(); let tDaftar = 0, tRincian = 0;
   try {
+    if (jenis === 'pembelian') {
+      const h = await pembelianPerPemasok(a, d1, d2, segar);
+      return kirimJson(req, res, { waktu: { total: Date.now() - t0 }, rows: [], baris: h.rows, pemasok: h.pemasok });
+    }
     if (jenis === 'sample') {
       // tiga sumber: penyesuaian (Sample In & Sample Out lama), pindah gudang (Sample Out), pemakaian. Sumber tambahan yang gagal tidak menggagalkan semuanya.
       let mentah = [], belum = new Set(), info = null; const peringatan = [];

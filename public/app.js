@@ -371,6 +371,7 @@ function potongBulan(daftar, n) {
   return kelompok;   // potongan terbaru lebih dulu
 }
 async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal, cepat = false } = {}) {
+  if (jenis === 'pembelian') return ambilLap(jenis, dari, sampai, { segar: true });   // laporan Produk Dibeli tanpa tanggal per baris: seluruh periode sekaligus
   const daftar = urutanBulan(dari, sampai), pakai = new Map(); let awal = [], segar = true;
   const cek = () => { if (batal && batal()) throw new Error('Pengambilan dibatalkan'); };
   // tahap 1 (cepat): daftar dokumen SELURUH periode dalam SATU permintaan → angka utama langsung tampil
@@ -752,9 +753,9 @@ function isiPilihan(sel, pairs, semua) {
   sel.value = ada.has(cur) ? cur : '';
 }
 const pasangan = (rows, k, t) => [...new Map(rows.map(r => [k(r), t(r)])).entries()].sort((a, b) => (a[0] === TANPA) - (b[0] === TANPA) || a[1].localeCompare(b[1], 'id'));
-function saring(rows, { sales = true, gudang = null } = {}) {
+function saring(rows, { sales = true, gudang = null, area = true } = {}) {
   const s = $('#fSales').value, g = $('#fGudang').value;
-  return rows.filter(r => (!sales || !s || salesKey(r) === s) && (!AREA_PILIH || AREA_PILIH.has(areaKey(r))) && (!gudang || !g || gudang(r) === g));
+  return rows.filter(r => (!sales || !s || salesKey(r) === s) && (!area || !AREA_PILIH || AREA_PILIH.has(areaKey(r))) && (!gudang || !g || gudang(r) === g));
 }
 ['#fSales', '#fGudang'].forEach(x => $(x).addEventListener('change', () => gambarUlang()));
 
@@ -796,7 +797,7 @@ const PAGES = {
   pelanggan: { judul: 'Top 15 Pelanggan per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, render: pgPelanggan },
   barang: { judul: 'Top 15 Barang per Salesman', cq: 'lap:penjualan', pilih: 'baris', sales: true, satuan: true, render: pgBarang },
   diminta: { judul: 'Top 15 Barang Diminta (Pindah Gudang)', cq: 'lap:pindah', gudang: true, render: pgTransfer },
-  pembelian: { judul: 'Top 15 Pembelian per Pemasok', cq: 'lap:pembelian', pilih: 'baris', render: pgPembelian },
+  pembelian: { judul: 'Top 15 Pembelian per Pemasok', cq: 'lap:pembelian', pilih: 'baris', tanpaArea: true, tanpaAuto: true, render: pgPembelian },
   sample: { judul: 'Sample In / Out / Pemakaian', cq: 'lap:sample', tanpaFilter: true, render: pgSample },
 };
 const bolehMenu = n => !!IZIN && IZIN.menu.includes(n);
@@ -830,7 +831,7 @@ async function rute() {
   TERAKHIR = tujuan; HAL = PAGES[TERAKHIR];
   if (typeof aturAksiSample === 'function') aturAksiSample();
   $('#pageTitle').textContent = HAL.judul; $('#filters').classList.toggle('hide', !!HAL.tanpaFilter); $('.f-ket').classList.toggle('hide', !!HAL.tanpaFilter); halaman('pgDash');
-  $('#fSalesW').classList.toggle('hide', !HAL.sales); $('#fGudangW').classList.toggle('hide', !HAL.gudang); $('#fSatuanW').classList.toggle('hide', !HAL.satuan); $('#fSatuanPop').classList.add('hide'); isiBand();
+  $('#fSalesW').classList.toggle('hide', !HAL.sales); $('#fAreaW').classList.toggle('hide', !!HAL.tanpaArea); $('#fGudangW').classList.toggle('hide', !HAL.gudang); $('#fSatuanW').classList.toggle('hide', !HAL.satuan); $('#fSatuanPop').classList.add('hide'); isiBand();
   $('#dCari').value = ''; window.scrollTo(0, 0);
   tampil();
 }
@@ -909,7 +910,7 @@ function gabungBaris(lama, baru, r) {
   const sisa = lama.filter(x => !(x.tanggal >= r.dari && x.tanggal <= r.sampai) && !ids.has(x.transaction_id));
   return [...sisa.filter(x => !(x.tanggal > r.sampai)), ...masuk, ...sisa.filter(x => x.tanggal > r.sampai)];
 }
-const bolehSegar = () => $('#fAuto').checked && !!st.token && !!HAL && !MEMUAT && !document.hidden
+const bolehSegar = () => $('#fAuto').checked && !!st.token && !!HAL && !HAL.tanpaAuto && !MEMUAT && !document.hidden
   && !$('#app').classList.contains('hide') && !$('#pgDash').classList.contains('hide') && !$$('dialog').some(d => d.open);
 async function segarkan() {
   const no = NOMOR, h = HAL, co = coKey(); const { dari, sampai } = periode(); const key = [co, h.cq, dari, sampai].join('|');
@@ -1154,9 +1155,9 @@ function labelPeriode(dari, sampai) {
 }
 const persenUbah = (a, b) => !b ? (a ? 'baru' : '—') : ((a - b) / Math.abs(b) * 100 >= 0 ? '+' : '') + ((a - b) / Math.abs(b) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
 // #6: top 15 periode ini dibandingkan dengan periode pembanding, per barang / pelanggan (qty & nilai)
-function detailPembanding({ rows, buat, metrik, isP, filterLalu }) {
+function detailPembanding({ rows, buat, metrik, isP, filterLalu, opsiSaring }) {
   const d = dataLalu(); if (!d || d.gagal) return toast('Data pembanding belum termuat');
-  const kini = rows.filter(r => r.tanggal <= d.p.akhir), lalu = saring(d.rows).filter(filterLalu || (() => true));
+  const kini = rows.filter(r => r.tanggal <= d.p.akhir), lalu = saring(d.rows, opsiSaring).filter(filterLalu || (() => true));
   const gL = new Map(buat(lalu).map(g => [g.key, g])), t15 = teratas(buat(kini), g => g[metrik]);
   const L1 = labelPeriode(periode().dari, d.p.akhir), L2 = labelPeriode(d.p.dari, d.p.sampai);
   const out = t15.map((g, i) => { const b = gL.get(g.key) || { qty: 0, nilai: 0 }; return { rank: i + 1, kode: g.kode, nama: g.nama, satuan: g.satuan, qty: g.qty, qtyL: b.qty, nilai: g.nilai, nilaiL: b.nilai }; });
@@ -1169,43 +1170,42 @@ function detailPembanding({ rows, buat, metrik, isP, filterLalu }) {
 function pgPelanggan(all) { pgTopJual(all, 'pelanggan'); }
 function pgBarang(all) { pgTopJual(all, 'barang'); }
 
-// #7: Top 15 pembelian per pemasok (laporan faktur pembelian), menurut nilai atau qty
+// #7: Top 15 pembelian per pemasok — laporan Produk Dibeli Zahir (product_purchased) per pemasok, menurut nilai atau qty
 function pgPembelian(all) {
-  const rows = saring(all, { sales: false }), metrik = VIEW.pembelianM === 'qty' ? 'qty' : 'nilai';
+  const SR = { sales: false, area: false }, rows = all, metrik = VIEW.pembelianM === 'qty' ? 'qty' : 'nilai';
   const kunci = r => r.contact_id || TANPA;
-  const buat = rr => group(rr, kunci, r => ({ key: kunci(r), kode: r.kode_pelanggan, nama: r.nama_pelanggan || '(tanpa nama)', nilai: 0, qty: 0, fk: new Set(), brg: new Set(), sat: new Map(), akhir: '' }),
-    (g, r) => { g.nilai += num(r.nilai); g.qty += num(r.qty); g.fk.add(r.transaction_id); g.brg.add(r.product_id); g.sat.set(r.satuan || '—', (g.sat.get(r.satuan || '—') || 0) + num(r.qty)); if (r.tanggal > g.akhir) g.akhir = r.tanggal; });
+  const buat = rr => group(rr, kunci, r => ({ key: kunci(r), kode: r.kode_pelanggan, nama: r.nama_pelanggan || '(tanpa nama)', nilai: 0, qty: 0, brg: new Set(), sat: new Map() }),
+    (g, r) => { g.nilai += num(r.nilai); g.qty += num(r.qty); g.brg.add(r.product_id); g.sat.set(r.satuan || '—', (g.sat.get(r.satuan || '—') || 0) + num(r.qty)); });
   const semua = buat(rows), t15 = teratas(semua, g => g[metrik]), total = rows.reduce((s, r) => s + num(r.nilai), 0), qty = rows.reduce((s, r) => s + num(r.qty), 0);
-  const porsi = t15.reduce((s, g) => s + g.nilai, 0), B = banding(rows, { sales: false });
-  $('#kpis').innerHTML = kpi('Pembelian', rpS(total), 'sebelum pajak', rp(total), { hero: true, ikon: 'uang', spark: seri(rows, r => num(r.nilai)), banding: B(jumlah('nilai'), rpS) })
+  const porsi = t15.reduce((s, g) => s + g.nilai, 0), B = banding(rows, SR), adaLalu = dataLalu() && !dataLalu().gagal;
+  $('#kpis').innerHTML = kpi('Pembelian', rpS(total), 'sebelum pajak', rp(total), { hero: true, ikon: 'uang', banding: B(jumlah('nilai'), rpS) })
     + kpi('Qty dibeli', qf(qty), 'semua satuan', '', { ikon: 'tumpuk', warna: '#2E9E5B', banding: B(jumlah('qty'), qf) })
-    + kpi('Pemasok', n0(semua.length), n0(new Set(rows.map(r => r.transaction_id)).size) + ' faktur pembelian', '', { ikon: 'orang', warna: '#E8503A', banding: B(banyak(kunci), n0) })
-    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total' + (dataLalu() && !dataLalu().gagal ? ` <button type="button" class="btn small kpi-btn" id="btnPorsiB">Detail pembanding</button>` : ''), '', { ikon: 'persen', warna: '#E39B2C' });
-  if ($('#btnPorsiB')) $('#btnPorsiB').onclick = () => detailPembanding({ rows, buat, metrik, isP: true, filterLalu: null });
+    + kpi('Pemasok', n0(semua.filter(g => g.key !== '_lain').length), n0(new Set(rows.map(r => r.product_id)).size) + ' jenis barang dibeli', '', { ikon: 'orang', warna: '#E8503A', banding: B(rr => new Set(rr.map(kunci).filter(k => k !== '_lain')).size, n0) })
+    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total' + (adaLalu ? ` <button type="button" class="btn small kpi-btn" id="btnPorsiB">Detail pembanding</button>` : ''), '', { ikon: 'persen', warna: '#E39B2C' });
+  if ($('#btnPorsiB')) $('#btnPorsiB').onclick = () => detailPembanding({ rows, buat, metrik, isP: true, opsiSaring: SR });
   const fmt = metrik === 'qty' ? qf : rpS, full = metrik === 'qty' ? v => qf(v) + ' qty' : rp;
   const satU = g => [...g.sat].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(', ');
   const perB = group(rows, r => r.product_id || TANPA, r => ({ key: r.product_id || TANPA, label: r.nama_produk || r.kode_produk || '(tanpa nama)', sub: [r.kode_produk, r.satuan].filter(Boolean).join(' · '), qty: 0, nilai: 0 }), (g, r) => { g.qty += num(r.qty); g.nilai += num(r.nilai); });
-  $('#charts').innerHTML = card('cA', 'Top 15 pemasok', 'Dari faktur pembelian · klik batang untuk melihat fakturnya', segHtml('pembelianMet', [['nilai', 'Nilai'], ['qty', 'Qty']], metrik))
-    + card('cB', 'Top 15 barang dibeli', 'Menurut ' + (metrik === 'qty' ? 'qty' : 'nilai') + ' · klik untuk melihat fakturnya')
-    + card('cT', metrik === 'qty' ? 'Tren qty pembelian' : 'Tren pembelian', 'Per ' + (((new Date(periode().sampai) - new Date(periode().dari)) / 864e5) <= 45 ? 'hari' : 'bulan'), pilihGrafik(), 'span2');
+  $('#charts').innerHTML = card('cA', 'Top 15 pemasok', 'Dari laporan Produk Dibeli Zahir · klik batang untuk melihat barangnya', segHtml('pembelianMet', [['nilai', 'Nilai'], ['qty', 'Qty']], metrik))
+    + card('cB', 'Top 15 barang dibeli', 'Menurut ' + (metrik === 'qty' ? 'qty' : 'nilai') + ' · klik untuk melihat pemasoknya');
   const lihatP = k => rincianBeli(rows.filter(r => kunci(r) === k), true), lihatB = k => rincianBeli(rows.filter(r => (r.product_id || TANPA) === k), false);
-  const ca = $('#cA .card-b'); ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, n0(g.fk.size) + ' faktur', metrik === 'qty' ? satU(g) : ''].filter(Boolean).join(' · '), value: g[metrik] })), { fmt, full, avatar: 'inisial', totalSemua: metrik === 'qty' ? qty : total }); ikatBars(ca, lihatP);
+  const ca = $('#cA .card-b'); ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, n0(g.brg.size) + ' barang', metrik === 'qty' ? satU(g) : ''].filter(Boolean).join(' · '), value: g[metrik] })), { fmt, full, avatar: 'inisial', totalSemua: metrik === 'qty' ? qty : total }); ikatBars(ca, lihatP);
   const cb = $('#cB .card-b'); cb.innerHTML = bars(teratas(perB, g => g[metrik]).map(g => ({ ...g, value: g[metrik] })), { fmt, full, avatar: 'kotak', warna: 'var(--green)', totalSemua: metrik === 'qty' ? qty : total }); ikatBars(cb, lihatB);
   onSeg('pembelianMet', v => { VIEW.pembelianM = v; gambarUlang(); });
-  $('#cT .card-b').innerHTML = tren(rows, r => num(metrik === 'qty' ? r.qty : r.nilai), metrik === 'qty' ? { fmt: qf, full: v => qf(v) + ' qty', label: 'Qty pembelian', warna: '#2E9E5B', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || [], { sales: false }) } : { label: 'Pembelian', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || [], { sales: false }) });
   const mode = VIEW.pembelian || 'top';
   const opsi = { opts: [['top', 'Top 15'], ['semua', 'Semua pemasok']], val: mode, fn: v => { VIEW.pembelian = v; pgPembelian(all); } };
   const list = mode === 'top' ? t15 : teratas(semua, g => g[metrik], 1e9);
-  laporan({ judul: mode === 'top' ? 'Top 15 pemasok' : 'Semua pemasok', sub: 'Diurutkan menurut ' + (metrik === 'qty' ? 'qty' : 'nilai') + ' pembelian. Klik baris untuk melihat fakturnya.', mode: opsi, klik: g => lihatP(g.key),
+  laporan({ judul: mode === 'top' ? 'Top 15 pemasok' : 'Semua pemasok', sub: 'Diurutkan menurut ' + (metrik === 'qty' ? 'qty' : 'nilai') + ' pembelian. Klik baris untuk melihat barangnya. Data tidak diperbarui otomatis; tekan ⟳ untuk memuat ulang.', mode: opsi, klik: g => lihatP(g.key),
     rows: list.map((g, i) => ({ ...g, rank: i + 1 })),
-    cols: [{ k: 'rank', label: '#', num: true }, { k: 'kode', label: 'Kode', cls: 'nw' }, { k: 'nama', label: 'Pemasok' }, { k: 'fk', label: 'Faktur', num: true, v: g => g.fk.size, fmt: n0, total: true }, { k: 'brg', label: 'Jenis barang', num: true, v: g => g.brg.size, fmt: n0 },
-      { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'sat', label: 'Satuan', v: satU }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'porsi', label: 'Porsi', num: true, v: g => g.nilai, fmt: v => pc(v, total) }, { k: 'akhir', label: 'Terakhir', fmt: tgl, cls: 'nw' }] });
+    cols: [{ k: 'rank', label: '#', num: true }, { k: 'kode', label: 'Kode', cls: 'nw' }, { k: 'nama', label: 'Pemasok' }, { k: 'brg', label: 'Jenis barang', num: true, v: g => g.brg.size, fmt: n0 },
+      { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'sat', label: 'Satuan', v: satU }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'porsi', label: 'Porsi', num: true, v: g => g.nilai, fmt: v => pc(v, total) }] });
 }
 function rincianBeli(rr, perPemasok) {
   if (!rr.length) return; const r0 = rr[0];
-  rincian(perPemasok ? r0.nama_pelanggan : (r0.nama_produk || r0.kode_produk), `${(perPemasok ? r0.kode_pelanggan : r0.kode_produk) || ''} · ${n0(new Set(rr.map(r => r.transaction_id)).size)} faktur pembelian · ${rp(rr.reduce((s, r) => s + num(r.nilai), 0))}`,
-    [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'no_invoice', label: 'No. faktur', cls: 'nw' }, perPemasok ? { k: 'nama_produk', label: 'Barang' } : { k: 'nama_pelanggan', label: 'Pemasok' }, { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'satuan', label: 'Satuan' }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }],
-    [...rr].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))));
+  rincian(perPemasok ? r0.nama_pelanggan : (r0.nama_produk || r0.kode_produk), `${(perPemasok ? r0.kode_pelanggan : r0.kode_produk) || ''} · ${n0(rr.length)} ${perPemasok ? 'barang' : 'pemasok'} · ${rp(rr.reduce((s, r) => s + num(r.nilai), 0))}`,
+    [perPemasok ? { k: 'kode_produk', label: 'Kode', cls: 'nw' } : { k: 'kode_pelanggan', label: 'Kode', cls: 'nw' }, perPemasok ? { k: 'nama_produk', label: 'Barang' } : { k: 'nama_pelanggan', label: 'Pemasok' }, { k: 'kelompok', label: 'Kelompok' },
+      { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'satuan', label: 'Satuan' }, { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }],
+    [...rr].sort((a, b) => num(b.nilai) - num(a.nilai)));
 }
 
 // 4 & 5) Barang diminta / sample — semua pindah gudang (laporan inventory_transfer_detail), tanpa syarat gudang
