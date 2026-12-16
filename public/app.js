@@ -177,6 +177,8 @@ async function muatIzin() { const i = await api('/akses/saya'); IZIN_AT = Date.n
 function pakaiIzin() {
   $$('[data-nav]').forEach(a => { const n = a.dataset.nav; if (n === 'akses') a.classList.toggle('hide', !!IZIN && IZIN.aktif && !IZIN.admin); else if (n !== 'pengaturan' && n !== 'perusahaan') a.classList.toggle('hide', !!IZIN && !bolehMenu(n)); });
   document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
+  for (const [id, j] of [['#btnCsv', 'csv'], ['#btnXlsx', 'excel'], ['#btnPdf', 'pdf'], ['#btnCetak', 'cetak'], ['#btnCsvDrill', 'csv']]) { const b = $(id); if (b) b.classList.toggle('hide', !!IZIN && !(IZIN.ekspor && (!Array.isArray(IZIN.eksporJenis) || IZIN.eksporJenis.includes(j)))); }
+  document.body.classList.toggle('tanpa-hpp', !!IZIN && IZIN.hpp === false);
 }
 // izin berubah/dicabut: buang semua data tersimpan lalu bangun ulang tampilan
 // filter area: boleh lebih dari satu (seperti filter Excel). AREA_PILIH null = semua area
@@ -676,14 +678,15 @@ function unduhCsv(nama, cols, rows) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + isi], { type: 'text/csv;charset=utf-8' })); a.download = nama + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const namaBerkas = () => { const { dari, sampai } = periode(); return `${RPT.judul.replace(/[^\w]+/g, '-').toLowerCase()}-${dari}-sd-${sampai}`; };
-$('#btnCsv').onclick = () => { if (siapEkspor()) unduhCsv(namaBerkas(), RPT.cols, barisLaporan()); };
-$('#btnCetak').onclick = () => { if (siapEkspor()) window.print(); };
+$('#btnCsv').onclick = () => { if (siapEkspor('csv')) unduhCsv(namaBerkas(), RPT.cols, barisLaporan()); };
+$('#btnCetak').onclick = () => { if (siapEkspor('cetak')) window.print(); };
 $('#btnXlsx').onclick = unduhXlsx;
 $('#btnPdf').onclick = cetakPdf;
 pasangAkses();
 
 // ---- rincian (drill) ----
 let DRILL = null;
+const siapEksporDrill = () => bolehEkspor('csv') || (toast('Peran Anda tidak memiliki izin ekspor CSV'), false);
 const totalKol = (c, rows) => typeof c.total === 'function' ? c.total(rows) : (c.fmt || qf)(rows.reduce((s, r) => s + num(c.v ? c.v(r) : r[c.k]), 0));
 // nilai dalam mata uang dokumen (penawaran: sesuai input, mis. USD); IDR / kosong = Rupiah
 const uang = (v, mu) => { mu = String(mu || '').toUpperCase(); return !mu || mu === 'IDR' || mu === 'RP' ? rp(v) : mu + ' ' + num(v).toLocaleString('id-ID', { maximumFractionDigits: 2 }); };
@@ -698,7 +701,7 @@ function rincian(judul, sub, cols, rows) {
   $('#drFoot').innerHTML = rows.length ? '<tr>' + cols.map((c, i) => `<td class="${c.num ? 'num' : ''}">${i === 0 ? n0(rows.length) + ' baris' : c.total ? esc(totalKol(c, rows)) : ''}</td>`).join('') + '</tr>' : '';
   $('#dlgData').showModal();
 }
-$('#btnCsvDrill').onclick = () => DRILL && bolehEkspor() && unduhCsv(DRILL.judul.replace(/[^\w]+/g, '-').toLowerCase(), DRILL.cols, DRILL.rows);
+$('#btnCsvDrill').onclick = () => DRILL && siapEksporDrill() && unduhCsv(DRILL.judul.replace(/[^\w]+/g, '-').toLowerCase(), DRILL.cols, DRILL.rows);
 
 // ---- filter satuan (seperti filter Excel) ----
 // Disimpan sebagai daftar satuan yang DISEMBUNYIKAN, supaya satuan baru tetap tampil. Bawaan: PCS disembunyikan.
@@ -1299,6 +1302,7 @@ function pgSample(all) {
   const jenisK = { k: 'jenis', label: 'Jenis', v: r => JENIS_S[r.jenis] || r.jenis, html: r => badgeS(r.jenis), cls: 'nw' };
   const qtyK = { k: 'qty', label: 'Qty', num: true, html: r => qtyHtml(r.qty), fmt: v => (num(v) > 0 ? '+' : '') + qf(v), total: fj !== 'semua' };   // total qty hanya bila In atau Out saja (campuran membingungkan)
   // nilai = qty × harga pokok (Sample Out: harga pokok diisi Zahir), bertanda sama dengan qty
+  const lihatHpp = !IZIN || IZIN.hpp !== false;
   const nilaiK = { k: 'nilai', label: 'Nilai', num: true, fmt: v => num(v) < 0 ? '−' + rp(Math.abs(num(v))) : rp(v), html: r => r.sumber === 'tf' && !num(r.nilai) ? '<span class="muted" title="Harga pokok pindah gudang tidak tersedia dari Zahir">—</span>' : esc(num(r.nilai) < 0 ? '−' + rp(Math.abs(num(r.nilai))) : rp(r.nilai)), total: fj !== 'semua' };
   const klik = r => rincianSample(all.filter(x => x.transaction_id === r.transaction_id));
   if (mode === 'dok') {
@@ -1306,10 +1310,10 @@ function pgSample(all) {
     laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(g), klik,
       cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK,
         { k: 'brg', label: 'Barang', v: r => r.brg.join(', '), html: r => `${esc(r.brg[0] || '—')}${r.brg.length > 1 ? ` <span class="muted">+${r.brg.length - 1} lainnya</span>` : ''}` },
-        qtyK, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang', v: gudangS }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
+        qtyK, ...(lihatHpp ? [nilaiK] : []), { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang', v: gudangS }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'ket', label: 'Keterangan', v: r => deskTambahan(r.keterangan) }, { k: 'dibuat', label: 'Dibuat oleh' }, ...kolEditS()] });
   } else laporan({ judul: 'Transaksi sample', sub, mode: opsi, rows: urut(rows), klik,
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, jenisK, { k: 'kode_produk', label: 'Kode', cls: 'nw' }, { k: 'nama_produk', label: 'Barang' },
-      qtyK, { k: 'satuan', label: 'Satuan' }, { k: 'harga', label: 'Harga pokok', num: true, fmt: rp }, nilaiK, { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang', v: gudangS }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
+      qtyK, { k: 'satuan', label: 'Satuan' }, ...(lihatHpp ? [{ k: 'harga', label: 'Harga pokok', num: true, fmt: rp }, nilaiK] : []), { k: 'status', label: 'Status', v: r => STATUS_S(r.status), html: r => badgeStatusS(r.status) }, { k: 'nama_gudang', label: 'Gudang', v: gudangS }, { k: 's', label: 'Salesman', v: salesNama }, ...kolEditS()] });
   $$('#dSub [data-sj]').forEach(b => b.onclick = () => { VIEW.sampleJ = b.dataset.sj; pgSample(all); });
 }
 function rincianSample(rr) {

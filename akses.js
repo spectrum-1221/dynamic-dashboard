@@ -11,12 +11,13 @@ const MENU = ['analitik', 'penawaran', 'pelanggan', 'barang', 'diminta', 'pembel
 //  menu yang boleh dibuka, cakupan data (semua / hanya proyek sendiri), ekspor, input sample, edit sample, kelola akses.
 // Email di ADMIN_EMAILS selalu Admin penuh (tidak bisa dikunci dari pengaturan).
 const CAKUPAN = ['semua', 'sendiri'];
+const EKSPOR = ['csv', 'excel', 'pdf', 'cetak'];   // jenis ekspor yang bisa diizinkan per peran
 // menu yang boleh meminta tiap laporan
 const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], pembelian: ['pembelian'], sample: ['sample'] };
 const PERAN_BAWAAN = () => [
-  { id: 'admin', nama: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true, sampleEdit: true, akses: true },
-  { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: false, sampleEdit: false, akses: false },
-  { id: 'sales', nama: 'Salesman', menu: ['sample'], cakupan: 'sendiri', ekspor: true, sample: true, sampleEdit: true, akses: false },
+  { id: 'admin', nama: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: true, sampleEdit: true, akses: true },
+  { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: false, sampleEdit: false, akses: false },
+  { id: 'sales', nama: 'Salesman', menu: ['sample'], cakupan: 'sendiri', ekspor: true, eksporJenis: ['csv', 'excel'], hpp: false, sample: true, sampleEdit: true, akses: false },
 ];
 const BAWAAN = () => ({ versi: 0, peran: PERAN_BAWAAN(), pengguna: [] });
 
@@ -37,7 +38,10 @@ function rapikan(c, ketat = true) {
   const peran = [], idP = new Set(), namaP = new Set();
   for (const p of sumberP) {
     const o = { id: teks(p && p.id, 30).toLowerCase(), nama: teks(p && p.nama, 40), menu: MENU.filter(m => Array.isArray(p && p.menu) && p.menu.includes(m)),
-      cakupan: CAKUPAN.includes(p && p.cakupan) ? p.cakupan : 'sendiri', ekspor: !!(p && p.ekspor), sample: !!(p && p.sample), sampleEdit: !!(p && p.sampleEdit), akses: !!(p && p.akses) };
+      cakupan: CAKUPAN.includes(p && p.cakupan) ? p.cakupan : 'sendiri', ekspor: !!(p && p.ekspor), sample: !!(p && p.sample), sampleEdit: !!(p && p.sampleEdit), akses: !!(p && p.akses),
+      // data lama tanpa kolom ini: HPP tetap terlihat & semua jenis ekspor (perilaku sebelumnya)
+      hpp: !(p && p.hpp === false), eksporJenis: Array.isArray(p && p.eksporJenis) ? EKSPOR.filter(x => p.eksporJenis.includes(x)) : (p && p.ekspor ? [...EKSPOR] : []) };
+    o.ekspor = o.eksporJenis.length > 0;
     let salah = '';
     if (!/^[a-z0-9][a-z0-9-]{0,29}$/.test(o.id)) salah = 'Kode peran tidak valid: ' + (o.id || '(kosong)');
     else if (!o.nama) salah = 'Nama peran belum diisi';
@@ -50,7 +54,10 @@ function rapikan(c, ketat = true) {
   if (ketat && !peran.length) throw galat('Minimal harus ada satu peran');
   const lihat = new Set(), pengguna = [];
   for (const u of c.pengguna) {
-    const o = { email: normEmail(u && u.email).slice(0, 120), peran: teks(u && u.peran, 30).toLowerCase() || (Array.isArray(c.peran) ? '' : 'sales'), proyek: teks(u && (u.proyek || u.salesman), 200), proyekNama: teks(u && u.proyekNama, 200) };
+    const o = { email: normEmail(u && u.email).slice(0, 120), peran: teks(u && u.peran, 30).toLowerCase() || (Array.isArray(c.peran) ? '' : 'sales'), proyek: teks(u && (u.proyek || u.salesman), 200), proyekNama: teks(u && u.proyekNama, 200),
+      // batasan per pengguna; kosong = semua
+      departemen: (Array.isArray(u && u.departemen) ? u.departemen : []).filter(d => d && (d.id || d.name)).slice(0, 200).map(d => ({ id: teks(d.id, 64), name: teks(d.name, 120) })),
+      kelompok: [...new Set((Array.isArray(u && u.kelompok) ? u.kelompok : []).map(k => teks(k, 120)).filter(Boolean))].slice(0, 300) };
     const p = peran.find(x => x.id === o.peran);
     let salah = '';
     if (!/^[^\s@]+@[^\s@]+$/.test(o.email)) salah = 'Email tidak valid: ' + (o.email || '(kosong)');
@@ -68,20 +75,34 @@ function rapikan(c, ketat = true) {
 // salesman: null = semua data; array = hanya baris yang salesman_id-nya (id ATAU nama proyek) ada di array
 function izinUntuk(konfig, email, admins = daftarAdmin()) {
   const e = normEmail(email); if (!e) return null;
-  if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, sample: true, sampleEdit: true, salesman: null };
+  if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: true, sampleEdit: true, salesman: null, departemen: null, kelompok: null };
   const u = (konfig.pengguna || []).find(x => x.email === e); if (!u) return null;
   const p = (konfig.peran || PERAN_BAWAAN()).find(x => x.id === u.peran); if (!p || !p.menu || !p.menu.length) return null;
   const sendiri = p.cakupan !== 'semua'; if (sendiri && !u.proyek) return null;
-  return { admin: !!p.akses, email: e, peran: p.nama, menu: [...p.menu], cakupan: sendiri ? 'sendiri' : 'semua', ekspor: !!p.ekspor, sample: !!p.sample, sampleEdit: !!p.sampleEdit,
-    salesman: sendiri ? [u.proyek, u.proyekNama].filter(Boolean) : null, proyek: u.proyek || '', proyekNama: u.proyekNama || '' };
+  const jenis = Array.isArray(p.eksporJenis) ? p.eksporJenis : (p.ekspor ? [...EKSPOR] : []);
+  return { admin: !!p.akses, email: e, peran: p.nama, menu: [...p.menu], cakupan: sendiri ? 'sendiri' : 'semua', ekspor: jenis.length > 0, eksporJenis: jenis, hpp: p.hpp !== false, sample: !!p.sample, sampleEdit: !!p.sampleEdit,
+    salesman: sendiri ? [u.proyek, u.proyekNama].filter(Boolean) : null, proyek: u.proyek || '', proyekNama: u.proyekNama || '',
+    departemen: u.departemen && u.departemen.length ? u.departemen : null, kelompok: u.kelompok && u.kelompok.length ? u.kelompok : null };
 }
 
 const bolehLaporan = (izin, jenis) => !!izin && (MENU_LAPORAN[jenis] || []).some(m => izin.menu.includes(m));
-function saringBaris(rows, izin) {
+const kecil = v => String(v ?? '').trim().toLowerCase();
+// saring baris laporan menurut izin: salesman (proyek sendiri), departemen, dan kelompok produk.
+// Baris tanpa keterangan kelompok tetap tampil (sebagian laporan Zahir tidak menyertakan kelompok barang).
+function saringBaris(rows, izin, { sales = true, dept = true } = {}) {
   if (!izin || !rows) return izin ? rows : [];
-  if (!izin.salesman) return rows;
-  const boleh = new Set(izin.salesman.map(String));
-  return rows.filter(r => r.salesman_id && boleh.has(String(r.salesman_id)));
+  let out = rows;
+  if (sales && izin.salesman) { const boleh = new Set(izin.salesman.map(String)); out = out.filter(r => r.salesman_id && boleh.has(String(r.salesman_id))); }
+  if (dept && izin.departemen) { const d = new Set(izin.departemen.flatMap(x => [kecil(x.name), kecil(x.id)]).filter(Boolean)); out = out.filter(r => d.has(kecil(r.nama_area)) || d.has(kecil(r.department_id))); }
+  if (izin.kelompok) {
+    const k = new Set(izin.kelompok.map(kecil)), lolos = x => !kecil(x.kelompok) || k.has(kecil(x.kelompok));
+    out = out.map(r => {
+      if (!Array.isArray(r.items)) return lolos(r) ? r : null;
+      const items = r.items.filter(lolos); if (!items.length) return null;
+      return items.length === r.items.length ? r : { ...r, items, jumlah_item: items.length, qty: items.reduce((s, x) => s + (Number(x.qty) || 0), 0), nilai: items.reduce((s, x) => s + (Number(x.nilai) || 0), 0) };
+    }).filter(Boolean);
+  }
+  return out;
 }
 
 // ---------- sesi bertanda tangan (tanpa penyimpanan di server, jadi aman untuk serverless) ----------
@@ -108,7 +129,7 @@ function bacaSesi(sesi, token, now = Date.now()) {
 
 // ---------- penyimpanan: variabel AKSES_JSON (hanya-baca), Redis REST (Vercel Marketplace / Upstash), atau file di folder data ----------
 // env: AKSES_JSON diisi → dipakai (prioritas). Di Vercel tanpa Redis juga mode env (kosong = belum ada pengguna terdaftar).
-const modeSimpan = () => process.env.AKSES_JSON !== undefined ? 'env' : redisCfg() ? 'redis' : process.env.VERCEL ? 'env' : 'file';
+const modeSimpan = () => redisCfg() ? 'redis' : process.env.AKSES_JSON !== undefined ? 'env' : process.env.VERCEL ? 'env' : 'file';
 function bacaEnv() {
   let t = String(process.env.AKSES_JSON || '').trim();
   if (!t) return null;
@@ -118,10 +139,44 @@ function bacaEnv() {
 }
 const redisCfg = () => {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url, token } : null;
+  if (url && token) return { url, token };
+  const tcp = redisUrl(); return tcp ? { tcp } : null;
 };
 const KUNCI = () => process.env.AKSES_KEY || 'dynamic-dashboard:akses';
+// Redis biasa (Vercel Marketplace "Redis" / Redis Cloud memberi REDIS_URL = redis[s]://user:pass@host:port[/db])
+const redisUrl = () => { const u = String(process.env.REDIS_URL || process.env.KV_URL || '').trim(); return /^rediss?:\/\//.test(u) ? u : ''; };
+function respKirim(url, perintah) {
+  const net = require('net'), tls = require('tls'), u = new URL(url), aman = u.protocol === 'rediss:', port = +u.port || 6379;
+  const kode = args => '*' + args.length + '\r\n' + args.map(a => { const b = Buffer.from(String(a)); return '$' + b.length + '\r\n' + b.toString('binary') + '\r\n'; }).join('');
+  const urutan = [];
+  if (u.password || u.username) urutan.push(u.username && u.username !== 'default' ? ['AUTH', decodeURIComponent(u.username), decodeURIComponent(u.password)] : ['AUTH', decodeURIComponent(u.password || u.username)]);
+  const db = +(u.pathname || '/').slice(1); if (db) urutan.push(['SELECT', db]);
+  urutan.push(perintah);
+  return new Promise((ok, gagal) => {
+    const sok = aman ? tls.connect({ host: u.hostname, port, servername: u.hostname }) : net.connect({ host: u.hostname, port });
+    let buf = Buffer.alloc(0), hasil = [], selesai = false;
+    const akhiri = (e, v) => { if (selesai) return; selesai = true; try { sok.destroy(); } catch {} e ? gagal(e) : ok(v); };
+    sok.setTimeout(10000, () => akhiri(new Error('Redis time-out')));
+    sok.on('error', e => akhiri(e));
+    sok.on(aman ? 'secureConnect' : 'connect', () => sok.write(urutan.map(kode).join(''), 'binary'));
+    // pengurai balasan RESP sederhana: +simple, -error, :angka, $bulk, *array (cukup untuk AUTH/SELECT/GET/SET)
+    const urai = (i) => {
+      const nl = buf.indexOf('\r\n', i); if (nl < 0) return null;
+      const t = String.fromCharCode(buf[i]), isi = buf.slice(i + 1, nl).toString();
+      if (t === '+' ) return [isi, nl + 2]; if (t === '-') return [new Error(isi), nl + 2]; if (t === ':') return [+isi, nl + 2];
+      if (t === '$') { const n = +isi; if (n < 0) return [null, nl + 2]; if (buf.length < nl + 2 + n + 2) return null; return [buf.slice(nl + 2, nl + 2 + n).toString('utf8'), nl + 2 + n + 2]; }
+      if (t === '*') { let n = +isi, j = nl + 2; const a = []; for (; n > 0; n--) { const x = urai(j); if (!x) return null; a.push(x[0]); j = x[1]; } return [a, j]; }
+      return [new Error('Balasan Redis tidak dikenal'), nl + 2];
+    };
+    sok.on('data', d => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) { const x = urai(0); if (!x) break; hasil.push(x[0]); buf = buf.slice(x[1]); }
+      if (hasil.length >= urutan.length) { const galatR = hasil.find(v => v instanceof Error); galatR ? akhiri(galatR) : akhiri(null, hasil[hasil.length - 1]); }
+    });
+  });
+}
 async function redis(cfg, perintah) {
+  if (cfg && cfg.tcp) { try { return await respKirim(cfg.tcp, perintah); } catch (e) { throw galat('Penyimpanan akses (Redis) menolak / tidak bisa dihubungi: ' + e.message, 503); } }
   let r, j;
   try { r = await fetch(cfg.url, { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.token, 'Content-Type': 'application/json' }, body: JSON.stringify(perintah), signal: AbortSignal.timeout(10000) }); j = await r.json(); }
   catch (e) { throw galat('Penyimpanan akses tidak bisa dihubungi: ' + e.message, 503); }
@@ -135,7 +190,11 @@ function buatPenyimpanan(dirData) {
     if (!segar && cache && Date.now() - kapan < 15000) return cache;
     const cfg = redisCfg(), mode = modeSimpan(); let isi = null;
     if (mode === 'env') isi = bacaEnv();
-    else if (cfg) isi = await redis(cfg, ['GET', KUNCI()]);
+    else if (cfg) {
+      try { isi = await redis(cfg, ['GET', KUNCI()]); }
+      catch (e) { if (!bacaEnv()) throw e; console.warn('[akses] Redis gagal, memakai AKSES_JSON sementara:', e.message); cache = rapikan(JSON.parse(bacaEnv()), false); kapan = Date.now() - 10000; cache.cadangan = e.message; return cache; }
+      if (!isi) isi = bacaEnv();   // Redis masih kosong: pakai AKSES_JSON lama sebagai isi awal
+    }
     else {
       if (process.env.VERCEL) throw galat('Penyimpanan akses belum diatur: hubungkan Redis (KV_REST_API_URL dan KV_REST_API_TOKEN)', 503);
       try { isi = fs.readFileSync(berkas, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw galat('File akses tidak bisa dibaca: ' + e.message, 503); }
@@ -173,4 +232,4 @@ function domainInduk(h) {
   return p.slice(-n).join('.');
 }
 
-module.exports = { modeSimpan, redisCfg, redis, MENU, CAKUPAN, BAWAAN, PERAN_BAWAAN, aktif, daftarAdmin, normEmail, rapikan, izinUntuk, bolehLaporan, saringBaris, buatSesi, bacaSesi, buatPenyimpanan, isLocalHost, domainInduk };
+module.exports = { EKSPOR, modeSimpan, redisCfg, redis, MENU, CAKUPAN, BAWAAN, PERAN_BAWAAN, aktif, daftarAdmin, normEmail, rapikan, izinUntuk, bolehLaporan, saringBaris, buatSesi, bacaSesi, buatPenyimpanan, isLocalHost, domainInduk };

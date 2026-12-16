@@ -85,7 +85,8 @@ async function bukaSample(jenis, dok = null) {
     const m = await muatMaster(), b = m.bawaan || {};
     $('#smGudang').innerHTML = opsi(m.gudang, pilihAda(m.gudang, smSimpanan.get(tf ? 'gudangAsal' : 'gudang'), smSimpanan.get('gudang'), b.warehouse?.id), '— pilih gudang —');
     $('#smKeGudang').innerHTML = opsi(m.gudang, pilihAda(m.gudang, smSimpanan.get('keGudang')), '— pilih gudang tujuan —');
-    $('#smDept').innerHTML = opsi(m.dept, pilihAda(m.dept, smSimpanan.get('dept'), b.department?.id), '— tanpa departemen —');
+    // pengguna yang dibatasi departemen wajib memilih salah satu departemennya (daftar sudah disaring server)
+    $('#smDept').innerHTML = IZIN && IZIN.departemen ? opsi(m.dept, pilihAda(m.dept, smSimpanan.get('dept'), b.department?.id) || m.dept[0]?.id || '', null) : opsi(m.dept, pilihAda(m.dept, smSimpanan.get('dept'), b.department?.id), '— tanpa departemen —');
     // salesman: daftar proyek hanya proyeknya sendiri (disaring server) dan wajib dipilih
     $('#smProyek').innerHTML = IZIN.terbatas ? opsi(m.proyek, pilihAda(m.proyek, smSimpanan.get('proyek')) || m.proyek[0]?.id || '', null)
       : opsi(m.proyek, pilihAda(m.proyek, smSimpanan.get('proyek'), b.project?.id), '— tanpa proyek —');
@@ -119,7 +120,7 @@ function tambahBaris() {
 // Sample In: harga pokok per baris (bisa diubah) dan total, seperti form Penyesuaian Zahir.
 // b.hargaAsli = harga yang diketik / dari dokumen; kosong = otomatis dari HPP produk × konversi satuan
 // harga pokok tampil & dikirim untuk semua penyesuaian (Sample In, Sample Pemakaian, Sample Out lama)
-const pakaiHarga = () => SM.sumber === 'adj';
+const pakaiHarga = () => SM.sumber === 'adj' && !(IZIN && IZIN.hpp === false);   // tanpa izin HPP: harga diisi server
 const hargaBaris = b => b.hargaAsli !== undefined && b.hargaAsli !== '' ? num(b.hargaAsli) : num(hargaOtomatis(b));
 const rp2 = v => (num(v) < 0 ? '−' : '') + 'Rp ' + Math.abs(num(v)).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 function tulisTotal() {

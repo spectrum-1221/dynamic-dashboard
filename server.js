@@ -163,7 +163,7 @@ const SIMPAN_AKSES = AKSES.buatPenyimpanan(DATA_DIR);
 const sesiDari = (req, token) => { const s = AKSES.bacaSesi(req.get('x-zahir-sesi'), token); return s && hostIdentitas(s.host) ? s : null; };
 // izin pengguna dari permintaan ini; manajemen akses mati → semua boleh. Gagal membaca penyimpanan → ditolak (kecuali Admin).
 async function izinDari(req, token) {
-  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, sample: true, sampleEdit: true, salesman: null };
+  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...AKSES.EKSPOR], hpp: true, sample: true, sampleEdit: true, salesman: null, departemen: null, kelompok: null };
   const s = sesiDari(req, token);
   if (!s) throw Object.assign(new Error('Sesi akses tidak berlaku — silakan login ulang'), { status: 401 });
   const admin = AKSES.daftarAdmin().includes(s.email);
@@ -317,7 +317,8 @@ app.get('/sesi', async (req, res) => { const a = await requireAuth(req, res); if
 const balasGalat = (res, e) => res.status(e.status || 500).json({ error: e.message });
 app.get('/akses/saya', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
-  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, sample: !!i.sample, sampleEdit: !!i.sampleEdit, terbatas: !!i.salesman, proyekNama: i.proyekNama || '' }); }
+  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, eksporJenis: i.eksporJenis || [], hpp: i.hpp !== false, sample: !!i.sample, sampleEdit: !!i.sampleEdit, terbatas: !!i.salesman, proyekNama: i.proyekNama || '',
+    departemen: i.departemen ? i.departemen.map(d => d.name || d.id) : null, kelompok: i.kelompok || null }); }
   catch (e) { balasGalat(res, e); }
 });
 async function wajibAdmin(req, res) {
@@ -437,8 +438,8 @@ async function semuaHalaman(a, ep, qs, maksHal = 40, per = 500, info = null) {
   }
   return hasil;
 }
-async function pembelianPerPemasok(a, d1, d2, segar) {
-  const co = idOf(a.base, a.headers.slug, a.headers.company, a.url('')), rentang = `period=daily&date[$gte]=${d1}&date[$lte]=${d2}`;
+async function pembelianPerPemasok(a, d1, d2, segar, deptId = '') {
+  const co = idOf(a.base, a.headers.slug, a.headers.company, a.url('')), rentang = `period=daily&date[$gte]=${d1}&date[$lte]=${d2}` + (deptId ? `&department[id]=${encodeURIComponent(deptId)}` : '');
   const ep = LAP.LAPORAN.pembelian.ep, baris = (x, sup) => ({ tanggal: d1, nomor: '', transaction_id: sup.id, contact_id: sup.id, kode_pelanggan: sup.code || '', nama_pelanggan: sup.name || '',
     product_id: String(x.product?.id || x.product?.code || ''), kode_produk: String(x.product?.code || ''), nama_produk: String(x.product?.name || ''), kelompok: String(x.category?.name || ''),
     satuan: String(x.unit?.name || x.unit?.code || ''), qty: Number(x.quantity) || 0, nilai: Number(x.purchase_amount ?? x.amount) || 0 });
@@ -472,7 +473,7 @@ async function pembelianPerPemasok(a, d1, d2, segar) {
   }
   const rows = [], dibeli = new Map();
   for (const sup of ps.list) {   // berurutan: Zahir memutus permintaan paralel
-    const k = co + '|' + sup.id + '|' + d1 + '|' + d2; let isi = BELI_SIMPAN.get(k);
+    const k = co + '|' + sup.id + '|' + d1 + '|' + d2 + '|' + deptId; let isi = BELI_SIMPAN.get(k);
     if (!isi || segar || Date.now() - isi.at > 120000) { isi = { at: Date.now(), rows: await semuaHalaman(a, ep, `${rentang}&supplier[id]=${encodeURIComponent(sup.id)}`) }; BELI_SIMPAN.set(k, isi); if (BELI_SIMPAN.size > 5000) BELI_SIMPAN.delete(BELI_SIMPAN.keys().next().value); }
     for (const x of isi.rows) { const b = baris(x, sup); if (!b.qty && !b.nilai) continue; rows.push(b); const kk = b.product_id + '|' + b.satuan, m = dibeli.get(kk) || { qty: 0, nilai: 0 }; m.qty += b.qty; m.nilai += b.nilai; dibeli.set(kk, m); }
   }
@@ -495,8 +496,12 @@ app.get('/laporan/:jenis', async (req, res) => {
   const cepat = req.query.cepat === '1', segar = req.query.segar === '1', t0 = Date.now(); let tDaftar = 0, tRincian = 0;
   try {
     if (jenis === 'pembelian') {
-      const h = await pembelianPerPemasok(a, d1, d2, segar);
-      return kirimJson(req, res, { waktu: { total: Date.now() - t0 }, rows: [], baris: h.rows, pemasok: h.pemasok });
+      let h;
+      if (izin.departemen) {   // laporan Produk Dibeli disaring per departemen yang diizinkan
+        h = { rows: [], pemasok: 0 };
+        for (const dp of izin.departemen.filter(x => UUID.test(String(x.id || '')))) { const x = await pembelianPerPemasok(a, d1, d2, segar, dp.id); h.rows.push(...x.rows); h.pemasok = Math.max(h.pemasok, x.pemasok); }
+      } else h = await pembelianPerPemasok(a, d1, d2, segar);
+      return kirimJson(req, res, { waktu: { total: Date.now() - t0 }, rows: [], baris: AKSES.saringBaris(h.rows, izin, { sales: false, dept: false }), pemasok: h.pemasok });
     }
     if (jenis === 'sample') {
       // tiga sumber: penyesuaian (Sample In & Sample Out lama), pindah gudang (Sample Out), pemakaian. Sumber tambahan yang gagal tidak menggagalkan semuanya.
@@ -509,7 +514,8 @@ app.get('/laporan/:jenis', async (req, res) => {
         } catch (e) { if (tag === 'adj') throw e; peringatan.push(e.message); console.warn('[sample] ' + sub + ':', e.message); }
       }
       tDaftar = Date.now() - t0;
-      const rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
+      let rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
+      if (izin.hpp === false) rows = rows.map(r => ({ ...r, harga: null, nilai: null }));
       for (const r of rows) if (belum.has(r.nomor)) r.qty_belum = true;
       return kirimJson(req, res, { waktu: { total: Date.now() - t0, daftar: tDaftar, rincian: tRincian }, rows, peta: {}, peringatan: peringatan.length ? peringatan : undefined, mentah: izin.salesman ? undefined : mentah.length, rincian: info && !izin.salesman ? info : undefined });
     }
@@ -549,7 +555,7 @@ async function wajibSample(req, res, perlu = 'input') {
 }
 const MASTER = {
   gudang: '/api/v2/warehouses', departemen: '/api/v2/departments', proyek: '/api/v2/projects',
-  akun: '/api/v2/accounts', produk: '/api/v2/products', satuan: '/api/v2/units',
+  akun: '/api/v2/accounts', produk: '/api/v2/products', satuan: '/api/v2/units', kelompok: '/api/v2/product_categories',
 };
 // daftar departemen & satuan untuk filter laporan: boleh untuk semua pengguna yang sudah masuk (bukan data sensitif)
 const MASTER_FILTER = new Set(['departemen', 'satuan']);
@@ -574,6 +580,7 @@ app.get('/master/:jenis', async (req, res) => {
   try {
     // harga pokok rata-rata terkini satu produk (unit_cogs di detail produk Zahir, satuan dasar)
     if (jenis === 'hpp') {
+      if (izin.hpp === false) return res.status(403).json({ error: 'Peran Anda tidak boleh melihat HPP' });
       const id = String(req.query.id || ''); if (!UUID.test(id)) return res.status(400).json({ error: 'Produk tidak valid' });
       const r = await zfetch(a.url('/api/v2/products/' + id), a.headers), x = r.json?.data && !r.json.id ? r.json.data : r.json;
       if (r.status >= 300 || !x) return res.status(502).json({ error: 'HPP: ' + (pesanZ(r.json) || 'HTTP ' + r.status) });
@@ -596,6 +603,11 @@ app.get('/master/:jenis', async (req, res) => {
     // bila Zahir mengabaikan parameter search, saring di sini
     if (q) { const k = q.toLowerCase(); const cocok = list.filter(x => (x.code + ' ' + x.name).toLowerCase().includes(k)); if (cocok.length || jenis !== 'produk') list = cocok; }
     if (jenis === 'produk') list = list.filter(x => !x.jasa);
+    // batasan pengguna: kelompok produk & departemen tertentu saja; HPP disembunyikan bila tidak diizinkan
+    if (jenis === 'produk' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.kelompok || '').toLowerCase())); }
+    if (jenis === 'produk' && izin.hpp === false) list = list.map(x => ({ ...x, hpp: 0 }));
+    if (jenis === 'departemen' && izin.departemen) { const d = new Set(izin.departemen.flatMap(x => [x.id, String(x.name || '').toLowerCase()])); list = list.filter(x => d.has(x.id) || d.has(String(x.name || '').toLowerCase())); }
+    if (jenis === 'kelompok' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.name || '').toLowerCase())); }
     // salesman hanya boleh memilih proyeknya sendiri
     if (jenis === 'proyek' && izin.salesman) { const boleh = new Set(izin.salesman.map(String)); list = list.filter(x => boleh.has(String(x.id)) || boleh.has(String(x.name))); }
     kirimJson(req, res, { results: list });
@@ -710,12 +722,16 @@ const ringkasDokSample = d => ({
 });
 app.get('/sample/:id', async (req, res) => {
   const ok = await wajibSample(req, res, 'edit'); if (!ok) return;
-  try { res.json(ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id, String(req.query.sumber || 'adj')))); } catch (e) { balasGalat(res, e); }
+  try { const d = ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id, String(req.query.sumber || 'adj'))); if (ok.izin.hpp === false) d.baris.forEach(x => { x.harga = ''; }); res.json(d); } catch (e) { balasGalat(res, e); }
 });
 app.put('/sample/:id', async (req, res) => {
   const ok = await wajibSample(req, res, 'edit'); if (!ok) return; const { a, izin } = ok;
   try {
-    const b = req.body || {}, sumber = String(b.sumber || 'adj'), lama = await ambilDokSample(a, izin, req.params.id, sumber), payload = payloadSample(b, sumber);
+    const b = req.body || {}, sumber = String(b.sumber || 'adj');
+    if (!deptBoleh(izin, b.departemen)) return res.status(403).json({ error: 'Departemen harus salah satu departemen yang diizinkan untuk Anda' });
+    const lama = await ambilDokSample(a, izin, req.params.id, sumber);
+    if (izin.hpp === false && sumber === 'adj') await isiHargaServer(a, b, lama);
+    const payload = payloadSample(b, sumber);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     if (sumber === 'pakai') delete payload.status;   // ubah isi saja, status dokumen tetap
     payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Koreksi';   // Zahir mewajibkan alasan saat dokumen diubah
@@ -752,10 +768,27 @@ async function cariTerbentuk(a, ep, r, payload) {
   }
   return null;
 }
+// pengguna tanpa izin HPP tidak mengirim harga: server mengisinya (baris lama: harga dokumen; baris baru: unit_cogs produk × konversi satuan)
+const deptBoleh = (izin, id) => !izin.departemen || izin.departemen.some(d => d.id && d.id === String(id || ''));
+async function isiHargaServer(a, b, lama = null) {
+  if (!Array.isArray(b.baris)) return;
+  const lamaH = new Map(((lama && lama.line_items) || []).filter(x => x && x.id).map(x => [x.id, x.unit_cost])), detail = new Map();
+  for (const x of b.baris) {
+    if (x.id && lamaH.has(x.id) && lamaH.get(x.id) != null) { x.harga = Number(lamaH.get(x.id)); continue; }
+    if (!UUID.test(String(x.produk || ''))) continue;
+    if (!detail.has(x.produk)) { const r = await zfetch(a.url('/api/v2/products/' + x.produk), a.headers); detail.set(x.produk, r.status < 300 ? (r.json?.data && !r.json.id ? r.json.data : r.json) : null); }
+    const p = detail.get(x.produk) || {}, hpp = [p.unit_cogs, p.unit_cost].map(Number).find(n => Number.isFinite(n) && n > 0) || 0;
+    const k = (p.unit_conversions || []).find(c => c?.unit?.id === x.satuan), konv = Number(k?.conversion_value ?? k?.conversion) || 1, h = Math.round(hpp * konv * 100) / 100;
+    x.harga = b.jenis === 'in' ? Math.max(h, 0.01) : h > 0 ? h : undefined;
+  }
+}
 app.post('/sample', async (req, res) => {
   const ok = await wajibSample(req, res); if (!ok) return; const { a, izin } = ok;
   try {
-    const b = req.body || {}, payload = payloadSample(b);
+    const b = req.body || {};
+    if (!deptBoleh(izin, b.departemen)) return res.status(403).json({ error: 'Departemen harus salah satu departemen yang diizinkan untuk Anda' });
+    if (izin.hpp === false && SUMBER_JENIS[b.jenis] === 'adj') await isiHargaServer(a, b);
+    const payload = payloadSample(b);
     // salesman: dokumen sample wajib memakai proyeknya sendiri (supaya tidak mencatat atas nama salesman lain)
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     const kunci = idOf(a.owner, String(b.kunci || '').slice(0, 64));

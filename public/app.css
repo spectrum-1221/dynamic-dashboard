@@ -713,3 +713,17 @@ input:focus{border-color:#5CC08A;box-shadow:0 0 0 3px rgba(30,138,76,.14)}
 .pbar i{display:block;height:100%;border-radius:999px;background:#fff;transition:width .4s ease}
 .pbar-t{display:inline-block;width:90px;vertical-align:middle;margin-right:10px}
 .pbar-t .pbar{margin:0;background:rgba(0,0,0,.08)}.pbar-t .pbar i{background:var(--blue)}
+
+/* ---- Tim & Akses: bilah simpan, pilihan ganda ---- */
+.ak-bar{position:sticky;top:72px;z-index:6;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:10px 12px;margin:-4px 0 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.ak-bar.ubah{border-color:#E8A33A;background:#FFF8EC}.ak-bar.ubah #akStatus{color:#9A6510;font-weight:700}
+html[data-tema=gelap] .ak-bar.ubah{background:#3A2C12}
+.ak-pilih{position:relative;min-width:130px}
+.ak-pilih summary{cursor:pointer;list-style:none;padding:7px 28px 7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px;font-size:13.5px}
+.ak-pilih summary::-webkit-details-marker{display:none}
+.ak-pilih summary::after{content:'▾';position:absolute;right:10px;top:7px;color:var(--muted)}
+.ak-daftar{position:absolute;z-index:30;top:calc(100% + 4px);left:0;width:280px;max-height:300px;overflow:auto;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(15,35,60,.18)}
+.ak-daftar label{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:13.5px}
+.ak-daftar label:hover{background:var(--hover)}
+.ak-daftar p{margin:2px 6px 6px}
+.ak-wrap{overflow:visible}
