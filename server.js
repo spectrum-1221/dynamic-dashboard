@@ -424,15 +424,16 @@ async function ambilSaring(a, jenis, d1, d2, { segar = false, cepat = false } = 
 }
 // ---- Top Pembelian per pemasok: /api/v2/reports/product_purchased?supplier[id]=… untuk tiap pemasok ----
 const PEMASOK = new Map(), BELI_SIMPAN = new Map();   // daftar pemasok per perusahaan (10 menit); hasil per pemasok & rentang (2 menit)
-async function semuaHalaman(a, ep, qs, maksHal = 40) {
+async function semuaHalaman(a, ep, qs, maksHal = 40, per = 500, info = null) {
   const hasil = [];
   for (let page = 1; page <= maksHal; page++) {
-    const r = await zfetch(a.url(ep, `${qs}&per_page=500&page=${page}`), a.headers);
+    const r = await zfetch(a.url(ep, `${qs}&per_page=${per}&page=${page}`), a.headers);
+    if (info && page === 1) Object.assign(info, { status: r.status, kunci: r.json && typeof r.json === 'object' ? Object.keys(r.json).slice(0, 8).join(',') : typeof r.json, count: r.json?.count ?? r.json?.page_context?.total ?? '', pesan: pesanZ(r.json) });
     if (r.status >= 300) { if (page > 1) break; throw Object.assign(new Error(`${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}`), { status: r.status === 401 ? 401 : 502 }); }
     const rows = LAP.listOf(r.json); hasil.push(...rows);
     // Zahir bisa membatasi per_page (mis. 100): ikuti total_pages bila ada, bukan jumlah baris per halaman
     const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
-    if (!rows.length || (tp ? page >= tp : rows.length < 500)) break;
+    if (!rows.length || (tp ? page >= tp : rows.length < per)) break;
   }
   return hasil;
 }
@@ -446,8 +447,18 @@ async function pembelianPerPemasok(a, d1, d2, segar) {
   if (!total.length) return { rows: [], pemasok: 0 };
   let ps = PEMASOK.get(co);
   if (!ps || segar && Date.now() - ps.at > 60000 || Date.now() - ps.at > 600000) {
-    const list = (await semuaHalaman(a, '/api/v2/contacts', 'is_supplier=true&isort[name]=1')).filter(x => x && x.id).map(x => ({ id: x.id, code: x.code || '', name: x.name || x.company_name || '' }));
-    if (!list.length) throw Object.assign(new Error('Daftar pemasok kosong dari /api/v2/contacts?is_supplier=true'), { status: 502 });
+    // beberapa cara berurutan; berhenti di yang pertama memberi hasil. Cara terakhir: semua kontak, disaring yang bertanda pemasok.
+    const cara = [['isort[name]=1&is_supplier=true', 100, null], ['is_supplier=true', 50, null], ['isort[name]=1', 100, x => x.is_supplier === true || x.is_supplier === 1 || /supplier|pemasok|vendor/i.test(JSON.stringify(x.type || x.contact_type || x.classification || ''))]];
+    let list = [], diag = [];
+    for (const [qs, per, saringK] of cara) {
+      const info = {};
+      try { let rr = (await semuaHalaman(a, '/api/v2/contacts', qs, 60, per, info)).filter(x => x && x.id); if (saringK) rr = rr.filter(saringK); list = rr.map(x => ({ id: x.id, code: x.code || '', name: x.name || x.company_name || '' })); }
+      catch (e) { info.galat = e.message; }
+      diag.push(`${qs}: HTTP ${info.status ?? '?'}, kunci [${info.kunci || ''}], count ${info.count ?? ''}${info.pesan ? ', ' + info.pesan : ''}${info.galat ? ', ' + info.galat : ''} → ${list.length}`);
+      if (list.length) break;
+    }
+    console.log('[pembelian] daftar pemasok: ' + diag.join(' | '));
+    if (!list.length) throw Object.assign(new Error('Daftar pemasok dari Zahir kosong. Jawaban Zahir — ' + diag.join(' ; ')), { status: 502 });
     PEMASOK.set(co, ps = { at: Date.now(), list });
   }
   const rows = [], dibeli = new Map();
