@@ -422,7 +422,7 @@ function ambil(name, kemajuan) {
 
 // ---- komponen ----
 // kartu KPI: ikon + nilai + keterangan; o.spark = deret per bulan/hari (garis kecil), o.hero = kartu utama yang lebih lebar
-const kpi = (label, nilai, sub, full, o = {}) => `<div class="kpi${o.hero ? ' utama' : ''}" style="--k:${o.warna || '#1B74B5'}">
+const kpi = (label, nilai, sub, full, o = {}) => `<div class="kpi${o.hero ? ' utama' : ''}${o.klik ? ' klik' : ''}"${o.id ? ` id="${o.id}"` : ''}${o.klik ? ` role="button" tabindex="0" title="${esc(o.klik)}"` : ''} style="--k:${o.warna || '#1B74B5'}">
   <div class="kh"><span class="ki">${ikonK(o.ikon)}</span><span class="kl">${esc(label)}</span></div>
   <b${full ? ` title="${esc(full)}"` : ''}>${esc(nilai)}</b>${o.banding || ''}${sub ? `<small>${sub}</small>` : ''}${o.spark ? `<div class="ks">${spark(o.spark, o.hero ? '#ffffff' : (o.warna || '#1B74B5'), o.hero ? 64 : 40)}</div>` : ''}</div>`;
 // grafik batang horizontal (HTML): klik batang → callback(key)
@@ -1098,8 +1098,8 @@ function pgTopJual(all, jenis) {
   $('#kpis').innerHTML = kpi(metrik === 'qty' ? 'Qty terjual' : 'Penjualan', metrik === 'qty' ? qf(rows.reduce((s, r) => s + num(r.qty), 0)) : rpS(total), metrik === 'qty' ? rpS(total) + ' penjualan' : 'sebelum pajak', rp(total), { hero: true, ikon: metrik === 'qty' ? 'tumpuk' : 'uang', spark: seri(rows, r => num(metrik === 'qty' ? r.qty : r.nilai)), banding: B(jumlah(metrik === 'qty' ? 'qty' : 'nilai'), metrik === 'qty' ? qf : rpS) })
     + kpi('Faktur', n0(faktur), 'faktur penjualan', '', { ikon: 'dok', warna: '#E8503A', spark: seri(rows, unik(r => r.transaction_id)), banding: B(banyak(r => r.transaction_id), n0) })
     + kpi(isP ? 'Pelanggan membeli' : 'Barang terjual', n0(semua.length), isP ? '' : 'jenis barang', '', { ikon: isP ? 'orang' : 'kotak', warna: '#2E9E5B', banding: B(banyak(kunci), n0) })
-    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total' + (dataLalu() && !dataLalu().gagal ? ` <button type="button" class="btn small kpi-btn" id="btnPorsiB">Detail pembanding</button>` : ''), '', { ikon: 'persen', warna: '#E39B2C', banding: B(porsiTop, v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%', true) });
-  if ($('#btnPorsiB')) $('#btnPorsiB').onclick = () => detailPembanding({ rows, buat, metrik, isP, filterLalu: isP ? null : r => lolosSatuan(r.satuan) });
+    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { id: 'kPorsi', klik: dataLalu() && !dataLalu().gagal ? `Klik untuk melihat ${isP ? 'pelanggan' : 'barang'} mana yang membuat porsi naik/turun` : '', ikon: 'persen', warna: '#E39B2C', banding: B(porsiTop, v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%', true) });
+  klikKartu('#kPorsi.klik', () => detailPembanding({ rows, buat, metrik, isP, filterLalu: isP ? null : r => lolosSatuan(r.satuan) }));
   const komp = VIEW[jenis + 'K'] || 'sales';   // top pelanggan: komparasi per salesman / per departemen (warna berbeda)
   const tools = `<div class="alat-t">${isP ? segHtml(jenis + 'Komp', [['sales', 'Per salesman'], ['dept', 'Per ' + A.toLowerCase()]], komp) : ''}${segHtml(jenis + 'Met', isP ? [['nilai', 'Nilai'], ['qty', 'Qty']] : [['qty', 'Qty terjual'], ['nilai', 'Nilai']], metrik)}</div>`;
   const perSales = group(rows, salesKey, r => ({ key: salesKey(r), label: salesNama(r), value: 0, n: new Set() }), (g, r) => { g.value += num(r.nilai); g.n.add(kunci(r)); });
@@ -1155,16 +1155,29 @@ function labelPeriode(dari, sampai) {
 }
 const persenUbah = (a, b) => !b ? (a ? 'baru' : '—') : ((a - b) / Math.abs(b) * 100 >= 0 ? '+' : '') + ((a - b) / Math.abs(b) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
 // #6: top 15 periode ini dibandingkan dengan periode pembanding, per barang / pelanggan (qty & nilai)
-function detailPembanding({ rows, buat, metrik, isP, filterLalu, opsiSaring }) {
+const klikKartu = (sel, fn) => { const el = $(sel); if (!el) return; el.onclick = fn; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; };
+const poin = v => (v > 0 ? '+' : '') + v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' poin';
+// rincian kartu "Porsi top 15" saat Bandingkan aktif: porsi tiap item (nilai item ÷ total) di periode ini dan pembanding.
+// Daftar = gabungan top 15 kedua periode, diurutkan dari yang paling menaikkan porsi; item yang keluar/masuk top 15 ikut terlihat.
+function detailPembanding({ rows, buat, metrik, isP, filterLalu, opsiSaring, nama }) {
   const d = dataLalu(); if (!d || d.gagal) return toast('Data pembanding belum termuat');
   const kini = rows.filter(r => r.tanggal <= d.p.akhir), lalu = saring(d.rows, opsiSaring).filter(filterLalu || (() => true));
-  const gL = new Map(buat(lalu).map(g => [g.key, g])), t15 = teratas(buat(kini), g => g[metrik]);
-  const L1 = labelPeriode(periode().dari, d.p.akhir), L2 = labelPeriode(d.p.dari, d.p.sampai);
-  const out = t15.map((g, i) => { const b = gL.get(g.key) || { qty: 0, nilai: 0 }; return { rank: i + 1, kode: g.kode, nama: g.nama, satuan: g.satuan, qty: g.qty, qtyL: b.qty, nilai: g.nilai, nilaiL: b.nilai }; });
-  rincian(`Top 15 ${isP ? 'pelanggan' : 'barang'}: ${L1} vs ${L2}`, `Urut menurut ${metrik === 'qty' ? 'qty' : 'nilai'} ${esc(L1)} · pembanding ${esc(L2)}`,
-    [{ k: 'rank', label: '#', num: true }, { k: 'kode', label: 'Kode', cls: 'nw' }, { k: 'nama', label: isP ? 'Pelanggan' : 'Barang' }, ...(isP ? [] : [{ k: 'satuan', label: 'Satuan' }]),
+  const gK = buat(kini), gL = buat(lalu), mK = new Map(gK.map(x => [x.key, x])), mL = new Map(gL.map(x => [x.key, x]));
+  const tK = gK.reduce((s, x) => s + x.nilai, 0), tL = gL.reduce((s, x) => s + x.nilai, 0);
+  const topK = new Set(teratas(gK, x => x[metrik]).map(x => x.key)), topL = new Set(teratas(gL, x => x[metrik]).map(x => x.key));
+  const pK = [...topK].reduce((s, k) => s + mK.get(k).nilai, 0) / (tK || 1) * 100, pL = [...topL].reduce((s, k) => s + mL.get(k).nilai, 0) / (tL || 1) * 100;
+  const L1 = labelPeriode(periode().dari, d.p.akhir), L2 = labelPeriode(d.p.dari, d.p.sampai), apa = nama || (isP ? 'pelanggan' : 'barang');
+  const out = [...new Set([...topK, ...topL])].map(k => { const a = mK.get(k) || {}, b = mL.get(k) || {}, x = a.key ? a : b;
+    const porsiK = tK ? num(a.nilai) / tK * 100 : 0, porsiL = tL ? num(b.nilai) / tL * 100 : 0;
+    return { kode: x.kode, nama: x.nama, satuan: x.satuan, qty: num(a.qty), qtyL: num(b.qty), nilai: num(a.nilai), nilaiL: num(b.nilai), porsiK, porsiL, dp: porsiK - porsiL,
+      ket: topK.has(k) && topL.has(k) ? '' : topK.has(k) ? 'masuk top 15' : 'keluar top 15' }; }).sort((a, b) => b.dp - a.dp);
+  rincian(`Porsi top 15 ${apa}: ${L1} vs ${L2}`,
+    `Porsi top 15 ${pc(pK, 100)} vs ${pc(pL, 100)} (<b>${esc(poin(pK - pL))}</b>). Diurutkan dari ${esc(apa)} yang paling menaikkan porsi. Porsi = nilai ${esc(apa)} ÷ total periode itu.`,
+    [{ k: 'kode', label: 'Kode', cls: 'nw' }, { k: 'nama', label: isP ? (nama ? 'Pemasok' : 'Pelanggan') : 'Barang' }, ...(isP ? [] : [{ k: 'satuan', label: 'Satuan' }]),
+      { k: 'porsiK', label: 'Porsi ' + L1, num: true, fmt: v => pc(v, 100) }, { k: 'porsiL', label: 'Porsi ' + L2, num: true, fmt: v => pc(v, 100) }, { k: 'dp', label: 'Δ porsi', num: true, fmt: poin },
+      { k: 'nilai', label: 'Nilai ' + L1, num: true, fmt: rp, total: true }, { k: 'nilaiL', label: 'Nilai ' + L2, num: true, fmt: rp, total: true }, { k: 'dn', label: 'Δ nilai', num: true, v: r => r.nilai, fmt: (v, r) => persenUbah(r.nilai, r.nilaiL), total: rr => persenUbah(rr.reduce((s, r) => s + r.nilai, 0), rr.reduce((s, r) => s + r.nilaiL, 0)) },
       { k: 'qty', label: 'Qty ' + L1, num: true, fmt: qf, total: true }, { k: 'qtyL', label: 'Qty ' + L2, num: true, fmt: qf, total: true }, { k: 'dq', label: 'Δ qty', num: true, v: r => r.qty, fmt: (v, r) => persenUbah(r.qty, r.qtyL), total: rr => persenUbah(rr.reduce((s, r) => s + r.qty, 0), rr.reduce((s, r) => s + r.qtyL, 0)) },
-      { k: 'nilai', label: 'Nilai ' + L1, num: true, fmt: rp, total: true }, { k: 'nilaiL', label: 'Nilai ' + L2, num: true, fmt: rp, total: true }, { k: 'dn', label: 'Δ nilai', num: true, v: r => r.nilai, fmt: (v, r) => persenUbah(r.nilai, r.nilaiL), total: rr => persenUbah(rr.reduce((s, r) => s + r.nilai, 0), rr.reduce((s, r) => s + r.nilaiL, 0)) }],
+      { k: 'ket', label: 'Ket.' }],
     out);
 }
 function pgPelanggan(all) { pgTopJual(all, 'pelanggan'); }
@@ -1181,8 +1194,8 @@ function pgPembelian(all) {
   $('#kpis').innerHTML = kpi('Pembelian', rpS(total), 'sebelum pajak', rp(total), { hero: true, ikon: 'uang', banding: B(jumlah('nilai'), rpS) })
     + kpi('Qty dibeli', qf(qty), 'semua satuan', '', { ikon: 'tumpuk', warna: '#2E9E5B', banding: B(jumlah('qty'), qf) })
     + kpi('Pemasok', n0(semua.filter(g => g.key !== '_lain').length), n0(new Set(rows.map(r => r.product_id)).size) + ' jenis barang dibeli', '', { ikon: 'orang', warna: '#E8503A', banding: B(rr => new Set(rr.map(kunci).filter(k => k !== '_lain')).size, n0) })
-    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total' + (adaLalu ? ` <button type="button" class="btn small kpi-btn" id="btnPorsiB">Detail pembanding</button>` : ''), '', { ikon: 'persen', warna: '#E39B2C' });
-  if ($('#btnPorsiB')) $('#btnPorsiB').onclick = () => detailPembanding({ rows, buat, metrik, isP: true, opsiSaring: SR });
+    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { id: 'kPorsi', klik: adaLalu ? 'Klik untuk melihat pemasok mana yang membuat porsi naik/turun' : '', ikon: 'persen', warna: '#E39B2C', banding: B(rr => { const t = jumlah('nilai')(rr); return t ? teratas(buat(rr), g => g[metrik]).reduce((s, g) => s + g.nilai, 0) / t * 100 : null; }, v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%', true) });
+  klikKartu('#kPorsi.klik', () => detailPembanding({ rows, buat, metrik, isP: true, nama: 'pemasok', opsiSaring: SR }));
   const fmt = metrik === 'qty' ? qf : rpS, full = metrik === 'qty' ? v => qf(v) + ' qty' : rp;
   const satU = g => [...g.sat].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(', ');
   const perB = group(rows, r => r.product_id || TANPA, r => ({ key: r.product_id || TANPA, label: r.nama_produk || r.kode_produk || '(tanpa nama)', sub: [r.kode_produk, r.satuan].filter(Boolean).join(' · '), qty: 0, nilai: 0 }), (g, r) => { g.qty += num(r.qty); g.nilai += num(r.nilai); });
