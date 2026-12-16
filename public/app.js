@@ -76,7 +76,7 @@ $('#fLogin').addEventListener('submit', async e => {
   } catch (er) { $('#loginErr').textContent = er.message; }
   finally { btn.disabled = false; btn.textContent = 'Masuk'; }
 });
-function keluar(pesan) { S.del('sess'); S.del('co'); S.del('izin'); LOKAL.clear(); CACHE.clear(); LALU = null; DATA = null; IZIN = null; AK = null; AK_UBAH = false; st = { sesi: '', server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
+function keluar(pesan) { S.del('sess'); S.del('co'); S.del('izin'); LOKAL.clear(); CACHE.clear(); LALU.clear(); DATA = null; IZIN = null; AK = null; AK_UBAH = false; st = { sesi: '', server: null, token: null, client: '', me: null, companies: [], dataBase: null, slug: '', company: null }; $('#app').classList.add('hide'); $('#pilihCo').classList.add('hide'); $('#login').classList.remove('hide'); $('#loginErr').textContent = pesan || ''; location.hash = ''; }
 $('#btnLogout').onclick = () => keluar(); $('#btnLogoutCo').onclick = () => keluar(); $('#btnBatalCo').onclick = () => { location.hash = '#/' + (TERAKHIR || 'penawaran'); };
 // menu profil (kanan atas): akun, perusahaan, Tim & Akses, Pengaturan, Keluar, versi
 function profil(buka) { const m = $('#profilMenu'), b = $('#btnProfil'); buka = buka ?? m.classList.contains('hide'); m.classList.toggle('hide', !buka); b.setAttribute('aria-expanded', String(buka)); }
@@ -167,7 +167,7 @@ async function pakaiDatabase() {
   $('#coErr').textContent = '';
   S.set('sess', { server: st.server, token: st.token, me: st.me, client: st.client, sesi: st.sesi });
   S.set('co', { dataBase: st.dataBase, slug: st.slug, company: st.company });
-  tampilCo(); toast('Perusahaan aktif: ' + st.company.name); CACHE.clear(); LALU = null; IZIN = null; AK = null; AK_UBAH = false; muatSet(); if (location.hash === '#/penawaran') rute(); else location.hash = '#/penawaran';
+  tampilCo(); toast('Perusahaan aktif: ' + st.company.name); CACHE.clear(); LALU.clear(); IZIN = null; AK = null; AK_UBAH = false; muatSet(); if (location.hash === '#/penawaran') rute(); else location.hash = '#/penawaran';
 }
 
 /* ================= IZIN ================= */
@@ -182,7 +182,7 @@ function pakaiIzin() {
 // filter area: boleh lebih dari satu (seperti filter Excel). AREA_PILIH null = semua area
 let AREA_PILIH = null;
 const opsiArea = () => [...$('#fArea').options].filter(o => o.value).map(o => [o.value, o.textContent]);
-function resetData() { CACHE.clear(); LALU = null; DATA = null; for (const s of ['#fSales', '#fArea', '#fGudang']) $(s).value = ''; AREA_PILIH = null; labelAreaBtn(); $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $$('dialog').forEach(d => d.open && d.close()); }
+function resetData() { CACHE.clear(); LALU.clear(); DATA = null; for (const s of ['#fSales', '#fArea', '#fGudang']) $(s).value = ''; AREA_PILIH = null; labelAreaBtn(); $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $$('dialog').forEach(d => d.open && d.close()); }
 async function periksaIzin() {
   if (!st.token || !IZIN || !IZIN.aktif || Date.now() - IZIN_AT < 60000) return;
   IZIN_AT = Date.now();
@@ -235,7 +235,8 @@ function periode(h = HAL) {
 }
 // ---- perbandingan periode ----
 // Periode yang masih berjalan dibandingkan sampai tanggal yang setara (mis. 1 Jan–hari ini vs 1 Jan–tanggal sama tahun lalu).
-let BANDING = L.get('banding') === '1', LALU = null;
+let BANDING = L.get('banding') === '1';
+const LALU = new Map();   // data pembanding per menu+periode, supaya pindah menu lalu kembali tidak mengambil ulang
 const UMUR_LALU = 5 * 60 * 1000;   // data pembanding jarang berubah, jadi tidak diambil ulang di tiap putaran auto refresh
 const dariYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const akhirBulan = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -249,10 +250,14 @@ function geserBulan(s, n, ujung) {
 // (year on year), kustom = rentang pilihan sendiri
 let BAND = L.get('band') || 'auto';
 const tahunDari = () => +periode().dari.slice(0, 4);
+// pilihan pembanding mengikuti jenis periode: periode bulan → dibandingkan dengan bulan; selain itu dengan tahun
 function isiBand() {
-  const y = tahunDari(), s = $('#fBand'), th = [1, 2, 3, 4, 5].map(n => y - n);
+  const y = tahunDari(), s = $('#fBand'), th = [1, 2, 3, 4, 5].map(n => y - n), v = $('#fPeriode').value;
   if (BAND.startsWith('th:') && !th.includes(+BAND.slice(3))) th.push(+BAND.slice(3));
-  s.innerHTML = `<option value="auto">vs periode sebelumnya</option>` + th.filter(t => t < y).sort((a, b) => b - a).map((t, i) => `<option value="th:${t}">vs ${t}${t === y - 1 ? ' (tahun lalu · YoY)' : ''}</option>`).join('') + '<option value="kustom">vs rentang pilihan…</option>';
+  const bulanan = v === 'bulan' || v === 'bulanlalu', d0 = periode().dari, namaBl = n => { const t = geserBulan(d0, -n); return BLN[+t.slice(5, 7) - 1] + ' ' + t.slice(0, 4); };
+  s.innerHTML = bulanan
+    ? `<option value="auto">vs bulan sebelumnya (${namaBl(1)})</option><option value="bl:12">vs ${namaBl(12)} (bulan sama tahun lalu)</option>` + [2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(n => `<option value="bl:${n}">vs ${namaBl(n)}</option>`).join('') + '<option value="kustom">vs rentang pilihan…</option>'
+    : `<option value="auto">vs periode sebelumnya</option>` + th.filter(t => t < y).sort((a, b) => b - a).map((t, i) => `<option value="th:${t}">vs ${t}${t === y - 1 ? ' (tahun lalu · YoY)' : ''}</option>`).join('') + '<option value="kustom">vs rentang pilihan…</option>';
   s.value = [...s.options].some(o => o.value === BAND) ? BAND : 'auto';
   const tampak = BANDING && !(HAL && HAL.tanpaFilter);
   $('#fBandW').classList.toggle('hide', !tampak); $('#fBandKustom').classList.toggle('hide', !tampak || s.value !== 'kustom');
@@ -261,6 +266,8 @@ function pembanding() {
   const { dari, sampai } = periode(), v = $('#fPeriode').value, hariIni = ymd(new Date());
   if (dari > hariIni) return null;
   const akhir = sampai < hariIni ? sampai : hariIni;
+  const BAND = $('#fBand').value || 'auto';   // pilihan yang berlaku untuk jenis periode ini (lihat isiBand)
+  if (BAND.startsWith('bl:')) { const n = +BAND.slice(3); if (n > 0) return { akhir, dari: geserBulan(dari, -n), sampai: geserBulan(akhir, -n, true), maju: t => geserBulan(t, n) }; }
   if (BAND.startsWith('th:')) {   // year on year: tanggal yang sama, n tahun sebelumnya
     const n = (+dari.slice(0, 4) - +BAND.slice(3)) * 12;
     if (n > 0) return { akhir, dari: geserBulan(dari, -n), sampai: geserBulan(akhir, -n, true), maju: t => geserBulan(t, n) };
@@ -282,22 +289,22 @@ function pembanding() {
 const kunciLalu = (h, p) => [coKey(), h.cq, p.dari, p.sampai].join('|');
 // data pembanding yang cocok dengan halaman + periode yang sedang tampil
 let SEBAGIAN = false;   // true selama baru sebagian bulan yang masuk
-function dataLalu() { const p = !SEBAGIAN && BANDING && HAL && pembanding(); return p && LALU && LALU.key === kunciLalu(HAL, p) ? { ...LALU, p } : null; }
+function dataLalu() { const p = !SEBAGIAN && BANDING && HAL && pembanding(), d = p && LALU.get(kunciLalu(HAL, p)); return d ? { ...d, p } : null; }
 // ambil data pembanding bila belum ada / sudah lama; mengembalikan true bila tampilan perlu digambar ulang
 async function muatLalu(h) {
   if (h.tanpaFilter) return false;   // menu tanpa filter tidak memakai perbandingan periode
   const p = BANDING && pembanding(); if (!p) return false;
-  const key = kunciLalu(h, p), lama = LALU && LALU.key === key ? LALU : null;
+  const key = kunciLalu(h, p), lama = LALU.get(key) || null;
   if (lama && Date.now() - lama.at < UMUR_LALU) return false;
   try {
     const j = await ambilLap(h.cq.slice(4), p.dari, p.sampai);
     const rows = (h.pilih ? j[h.pilih] : j.rows) || [], sidik = JSON.stringify(rows);
-    LALU = { key, rows, sidik, at: Date.now() };
+    LALU.set(key, { key, rows, sidik, at: Date.now() }); if (LALU.size > 40) LALU.delete(LALU.keys().next().value);
     return !lama || lama.sidik !== sidik;
   } catch (e) {
     const ulang = Date.now() - UMUR_LALU + 30000;   // coba lagi 30 detik kemudian
     if (lama && !lama.gagal) { lama.at = ulang; return false; }
-    LALU = { key, rows: [], gagal: e.message, at: ulang }; return !lama;
+    LALU.set(key, { key, rows: [], gagal: e.message, at: ulang }); return !lama;
   }
 }
 let WAKTU_MUAT = 0;   // lama pemuatan terakhir (ms), ditampilkan di bawah filter agar kelambatan mudah dilaporkan
@@ -371,7 +378,7 @@ function potongBulan(daftar, n) {
   return kelompok;   // potongan terbaru lebih dulu
 }
 async function ambilBertahap(jenis, dari, sampai, { kemajuan, batal, cepat = false } = {}) {
-  if (jenis === 'pembelian') return ambilLap(jenis, dari, sampai, { segar: true });   // laporan Produk Dibeli tanpa tanggal per baris: seluruh periode sekaligus
+  if (jenis === 'pembelian') { if (kemajuan) kemajuan({ rows: [], baris: [] }, 0, 1, 'bulan'); return ambilLap(jenis, dari, sampai, { segar: true }); }   // laporan Produk Dibeli tanpa tanggal per baris: seluruh periode sekaligus
   const daftar = urutanBulan(dari, sampai), pakai = new Map(); let awal = [], segar = true;
   const cek = () => { if (batal && batal()) throw new Error('Pengambilan dibatalkan'); };
   // tahap 1 (cepat): daftar dokumen SELURUH periode dalam SATU permintaan → angka utama langsung tampil
@@ -422,14 +429,14 @@ function ambil(name, kemajuan) {
 
 // ---- komponen ----
 // kartu KPI: ikon + nilai + keterangan; o.spark = deret per bulan/hari (garis kecil), o.hero = kartu utama yang lebih lebar
-const kpi = (label, nilai, sub, full, o = {}) => `<div class="kpi${o.hero ? ' utama' : ''}${o.klik ? ' klik' : ''}"${o.id ? ` id="${o.id}"` : ''}${o.klik ? ` role="button" tabindex="0" title="${esc(o.klik)}"` : ''} style="--k:${o.warna || '#1B74B5'}">
+const kpi = (label, nilai, sub, full, o = {}) => `<div class="kpi${o.hero ? ' utama' : ''}${o.klik ? ' klik' : ''}"${o.id ? ` id="${o.id}"` : ''}${o.klik ? ` role="button" tabindex="0" title="${esc(o.klik)}"` : ''} style="--k:${o.warna || '#1E8A4C'}">
   <div class="kh"><span class="ki">${ikonK(o.ikon)}</span><span class="kl">${esc(label)}</span></div>
-  <b${full ? ` title="${esc(full)}"` : ''}>${esc(nilai)}</b>${o.banding || ''}${sub ? `<small>${sub}</small>` : ''}${o.spark ? `<div class="ks">${spark(o.spark, o.hero ? '#ffffff' : (o.warna || '#1B74B5'), o.hero ? 64 : 40)}</div>` : ''}</div>`;
+  <b${full ? ` title="${esc(full)}"` : ''}>${esc(nilai)}</b>${o.banding || ''}${sub ? `<small>${sub}</small>` : ''}${o.spark ? `<div class="ks">${spark(o.spark, o.hero ? '#ffffff' : (o.warna || '#1E8A4C'), o.hero ? 64 : 40)}</div>` : ''}</div>`;
 // grafik batang horizontal (HTML): klik batang → callback(key)
 // ---- grafik ----
 // palet kategori (urutan dipakai donut & seri); dipilih agar tetap terbedakan dan cocok dengan biru Zahir
-const PALET = ['#1B74B5', '#E2533F', '#2E9E5B', '#E39B2C', '#7A5BC7', '#1FA3B8', '#C9487A', '#6B7A8F'];
-const GRAD = { 'var(--blue)': ['#1B74B5', '#5BA8DE'], 'var(--red)': ['#D9442F', '#F08A72'], 'var(--green)': ['#23874C', '#5BC487'], 'var(--amber)': ['#D48A1C', '#F2BE67'] };
+const PALET = ['#1E8A4C', '#E2533F', '#1B74B5', '#E39B2C', '#7A5BC7', '#1FA3B8', '#C9487A', '#6B7A8F'];
+const GRAD = { 'var(--blue)': ['#1E8A4C', '#5CC08A'], 'var(--red)': ['#D9442F', '#F08A72'], 'var(--green)': ['#23874C', '#5BC487'], 'var(--amber)': ['#D48A1C', '#F2BE67'] };
 // tooltip melayang untuk semua elemen ber-atribut data-tip
 const TIP = (() => { const d = document.createElement('div'); d.className = 'tip'; document.body.appendChild(d); return d; })();
 document.addEventListener('mouseover', e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) { TIP.classList.remove('on'); return; } TIP.innerHTML = t.dataset.tip; TIP.classList.add('on'); });
@@ -474,7 +481,7 @@ function ember() {
 }
 function seri(rows, fn) { const e = ember(); const m = new Map(e.keys.map(k => [k, 0])); for (const r of rows) { const k = e.kunci(r.tanggal); if (m.has(k)) m.set(k, m.get(k) + fn(r)); } return e.keys.map(k => m.get(k)); }
 const unik = f => { const lihat = new Set(); return r => { const k = f(r); if (lihat.has(k)) return 0; lihat.add(k); return 1; }; };
-function spark(vals, warna = '#1B74B5', h = 44) {
+function spark(vals, warna = '#1E8A4C', h = 44) {
   if (!vals || vals.length < 2 || !vals.some(v => v)) return '';
   const W = 200, max = Math.max(...vals, 1), X = i => i / (vals.length - 1) * W, Y = v => h - 3 - v / max * (h - 8);
   const d = vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' '); const gid = 's' + Math.random().toString(36).slice(2, 8);
@@ -492,7 +499,7 @@ const IK = {
 };
 const ikonK = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${IK[k] || IK.dok}</svg>`;
 // tren per bulan (atau per hari bila periode ≤ 45 hari): area halus bergradasi + titik bertooltip
-function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1B74B5', label = 'Nilai', hitung, nilaiLalu = nilaiFn, rowsLalu, el = '#cT .card-b', bulat = false } = {}) {
+function tren(rows, nilaiFn, { fmt = rpS, full = rp, warna = '#1E8A4C', label = 'Nilai', hitung, nilaiLalu = nilaiFn, rowsLalu, el = '#cT .card-b', bulat = false } = {}) {
   const E = ember(), harian = E.harian, kunci = E.kunci, ember_ = E.keys; const ember2 = ember_;
   const nilai = new Map(ember2.map(k => [k, 0])), jml = new Map(ember2.map(k => [k, new Set()]));
   const d0 = rowsLalu ? dataLalu() : null, cmp = d0 && !d0.gagal ? d0 : null;
@@ -610,7 +617,7 @@ function barsTumpuk(items, kelompok, { fmt = rpS, full = rp, maksWarna = 7, koso
   const namaK = k => kelompok.get(k) || '(tanpa nama)';
   const max = Math.max(...items.map(i => Math.abs(i.value)), 1), tot = items.reduce((s, i) => s + Math.abs(i.value), 0);
   const leg = `<div class="leg leg-s">${berwarna.map(k => `<span data-g="${esc(k)}" tabindex="0" role="button" title="Klik untuk menyaring"><i class="kt" style="background:${warna.get(k)}"></i>${esc(namaK(k))} <small>(${esc(fmt(totK.get(k)))})</small></span>`).join('')}${adaLain ? `<span><i class="kt" style="background:#9AA7B5"></i>Lainnya (${urutK.length - maksWarna})</span>` : ''}</div>`;
-  return leg + '<ol class="bars klik tumpuk-l" style="--c1:#1B74B5;--c2:#5BA8DE">' + items.map((it, n) => {
+  return leg + '<ol class="bars klik tumpuk-l" style="--c1:#1E8A4C;--c2:#5CC08A">' + items.map((it, n) => {
     const seg = berwarna.filter(k => it.bagian.get(k)).map(k => [k, it.bagian.get(k), warna.get(k)]);
     const lain = [...it.bagian].filter(([k]) => !warna.has(k)).reduce((s, [, v]) => s + v, 0); if (lain) seg.push([null, lain, '#9AA7B5']);
     const rinci = [...it.bagian].sort((a, b) => b[1] - a[1]).map(([k, v]) => [namaK(k), full(v) + ' · ' + pc(v, it.value)]);
@@ -788,7 +795,7 @@ document.addEventListener('click', () => { if (!$('#fAreaPop').classList.contain
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#fAreaPop').classList.contains('hide')) { $('#fAreaPop').classList.add('hide'); $('#fAreaBtn').focus(); } });
 $('#fPeriode').addEventListener('change', () => { isiBand(); $('#fKustom').classList.toggle('hide', $('#fPeriode').value !== 'kustom'); if ($('#fPeriode').value === 'kustom' && !$('#fDari').value) { const p = periode(); $('#fDari').value = p.dari; $('#fSampai').value = p.sampai; } tampil(); });
 ['#fDari', '#fSampai'].forEach(x => $(x).addEventListener('change', () => { if ($('#fDari').value && $('#fSampai').value) tampil(); }));
-$('#btnMuat').onclick = () => { LALU = null; for (const k of [...CACHE.keys()]) if (k.startsWith(coKey() + '|')) CACHE.delete(k); tampil(); };
+$('#btnMuat').onclick = () => { LALU.clear(); for (const k of [...CACHE.keys()]) if (k.startsWith(coKey() + '|')) CACHE.delete(k); tampil(); };
 
 // ---- halaman ----
 const PAGES = {
@@ -842,8 +849,8 @@ async function tampil() {
   WAKTU_MUAT = 0; infoPeriode();
   // data tersimpan di browser (bila ada) ditampilkan seketika; pengambilan dari Zahir tetap berjalan di belakang
   const simpanan = SELESAI.has(kunciData(h.cq)) && CACHE.has(kunciData(h.cq)) ? null : await LOKAL.get(kunciLokal(h)); if (no !== NOMOR) return;
-  const dariSimpan = !!(simpanan && Array.isArray(simpanan.rows) && Date.now() - simpanan.at < UMUR_LOKAL);
-  $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir…</span><b>&nbsp;</b></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
+  const dariSimpan = !!(simpanan && Array.isArray(simpanan.rows) && Date.now() - simpanan.at < UMUR_LOKAL), siap = SELESAI.has(kunciData(h.cq)) && CACHE.has(kunciData(h.cq));
+  if (!siap) $('#kpis').innerHTML = '<div class="kpi utama load"><span class="kl">Mengambil data dari Zahir… 0%</span><b>&nbsp;</b><div class="pbar"><i style="width:2%"></i></div></div>' + '<div class="kpi load"><span class="kl">&nbsp;</span><b>&nbsp;</b></div>'.repeat(3);
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
   // judul, keterangan & pilihan tampilan laporan menu sebelumnya jangan tertinggal selama data menu ini dimuat
   $('#dTitle').textContent = 'Laporan detail'; $('#dSub').innerHTML = ''; $('#dMode').classList.add('hide'); $('#dMode').innerHTML = '';
@@ -853,12 +860,13 @@ async function tampil() {
   const kemajuan = (sementara, n, total, tahap) => {
     if (no !== NOMOR) return;
     const rows = (h.pilih ? sementara[h.pilih] : sementara.rows) || [];
-    const info = tahap === 'daftar' ? 'Mengambil daftar dokumen' : tahap === 'rincian' ? `Melengkapi rincian (qty) ${n} dari ${total} bagian` : `Memuat ${n} dari ${total} bagian`;
+    const pct = tahap === 'daftar' ? 15 : Math.min(99, Math.round((tahap === 'rincian' ? 15 + 85 * n / total : 100 * n / total)));
+    const info = (tahap === 'daftar' ? 'Mengambil daftar dokumen' : tahap === 'rincian' ? `Melengkapi rincian (qty) ${n} dari ${total} bagian` : `Memuat ${n} dari ${total} bagian`) + ` · ${pct}%`;
     if (dariSimpan) { $('#autoInfo').textContent = `Data tersimpan ${jamPendek(simpanan.at)} · ${info.toLowerCase()}…`; return; }   // jangan timpa data lengkap tersimpan dengan data parsial
-    const judul = $('#kpis .load .kl'); if (judul && !digambar) judul.textContent = info + '…';
+    const judul = $('#kpis .load .kl'); if (judul && !digambar) { judul.textContent = info + '…'; const b = $('#kpis .load .pbar i'); if (b) b.style.width = pct + '%'; }
     // gambar saat data pertama masuk, lalu paling sering tiap 1,5 detik
     if (rows.length && Date.now() - digambar >= 1500) { digambar = Date.now(); SEBAGIAN = true; pasangData(h, rows); }
-    if (digambar) banner(tahap === 'rincian' ? `${info}… nilai penawaran sudah lengkap, <b>qty per dokumen</b> masih dilengkapi.` : `${info}… angka di layar <b>belum lengkap</b>.`);
+    if (digambar) banner(`<span class="pbar-t"><span class="pbar"><i style="width:${pct}%"></i></span></span>` + (tahap === 'rincian' ? `${info}… nilai penawaran sudah lengkap, <b>qty per dokumen</b> masih dilengkapi.` : `${info}… angka di layar <b>belum lengkap</b>.`));
   };
   const mulaiMuat = Date.now();
   try {
@@ -876,7 +884,7 @@ async function tampil() {
     // gagal memperbarui tapi data tersimpan sudah tampil: biarkan tampil dengan keterangan (kecuali sesi/izin berubah)
     if (dariSimpan && e.status !== 401 && e.status !== 403) { MEMUAT = false; banner(`Menampilkan data tersimpan (${esc(jamPendek(simpanan.at))}). Gagal memperbarui dari Zahir: ${esc(e.message)}`); return; }
     MEMUAT = false; SEBAGIAN = false; DATA = null;
-    if (e.status === 403 && IZIN?.aktif) { CACHE.clear(); LALU = null; }
+    if (e.status === 403 && IZIN?.aktif) { CACHE.clear(); LALU.clear(); }
     $('#kpis').innerHTML = ''; $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
     banner(`Data tidak bisa diambil: ${esc(e.message)}.` + (h.cq.startsWith('lap:') ? ' Data diambil dari API laporan Zahir; buka Pengaturan → "Cek respons API" untuk melihat jawaban Zahir.' : ''));
   }
@@ -995,14 +1003,14 @@ const barisBarang = rr => rr.flatMap(d => (d.items || []).map(x => ({ ...x, tang
 // rincian dokumen penawaran: siapa pelanggannya dan barang apa saja
 function rincianPenawaran(judul, rr) {
   const A = labelArea();
-  rincian(judul, `${n0(rr.length)} penawaran · ${n0(new Set(rr.map(r => r.contact_id)).size)} pelanggan · ${n0(new Set(barisBarang(rr).map(x => x.product_id)).size)} jenis barang · ${totalUang(rr)}`,
+  rincian(judul, `${n0(rr.length)} penawaran · ${n0(new Set(rr.map(r => r.contact_id)).size)} pelanggan · ${n0(new Set(barisBarang(rr).map(x => x.product_id)).size)} jenis barang`,
     [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'a', label: A, v: areaNama },
-      { k: 'barang', label: 'Barang ditawarkan', v: r => daftarBarang(r).join(', ') || (r.qty_belum ? '(belum termuat)' : '') }, { k: 'jumlah_item', label: 'Item', num: true, v: r => (r.items || []).length, fmt: n0, total: true }, kolNilai],
+      { k: 'barang', label: 'Barang ditawarkan', v: r => daftarBarang(r).join(', ') || (r.qty_belum ? '(belum termuat)' : '') }, { k: 'jumlah_item', label: 'Item', num: true, v: r => (r.items || []).length, fmt: n0, total: true }],
     [...rr].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))));
 }
 function rincianBarangTawar(judul, bb) {
-  rincian(judul, `${n0(new Set(bb.map(x => x.transaction_id)).size)} penawaran · ${n0(new Set(bb.map(x => x.contact_id)).size)} pelanggan · ${totalUang(bb)}`,
-    [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'satuan', label: 'Satuan' }, kolNilai],
+  rincian(judul, `${n0(new Set(bb.map(x => x.transaction_id)).size)} penawaran · ${n0(new Set(bb.map(x => x.contact_id)).size)} pelanggan`,
+    [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 's', label: 'Salesman', v: salesNama }, { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'satuan', label: 'Satuan' }],
     [...bb].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))));
 }
 function pgPenawaran(all) {
@@ -1043,7 +1051,7 @@ function pgPenawaran(all) {
   // top 15 pelanggan menurut jumlah penawaran, dipecah per salesman
   const perPel = group(rows, r => r.contact_id, r => ({ key: r.contact_id, label: r.nama_pelanggan || '(tanpa nama)', sub: r.kode_pelanggan || '', value: 0, nilai: 0, rr: [], bagian: new Map() }), (g, r) => { g.value++; g.nilai += num(r.nilai); g.rr.push(r); const k = salesKey(r); g.bagian.set(k, (g.bagian.get(k) || 0) + 1); });
   const t15P = teratas(perPel, g => g.value * 1e15 + g.nilai), namaS = new Map(rows.map(r => [salesKey(r), salesNama(r)]));
-  const cpp = $('#cPP .card-b'); cpp.innerHTML = barsTumpuk(t15P.map(g => ({ ...g, sub: [g.sub, totalUang(g.rr)].filter(Boolean).join(' · ') })), namaS, { fmt: n0, full: v => n0(v) + ' penawaran' });
+  const cpp = $('#cPP .card-b'); cpp.innerHTML = barsTumpuk(t15P, namaS, { fmt: n0, full: v => n0(v) + ' penawaran' });
   ikatBars(cpp, k => { const g = perPel.find(x => String(x.key) === k); rincianPenawaran('Penawaran untuk ' + (g ? g.label : ''), rows.filter(r => String(r.contact_id) === k)); });
   cpp.querySelectorAll('[data-g]').forEach(x => { x.onclick = () => pilihSales(x.dataset.g); });
   // top 15 barang yang paling sering ditawarkan (filter satuan berlaku di sini)
@@ -1065,15 +1073,15 @@ function pgPenawaran(all) {
   if (mode === 'sa') {
     const g = group(rows, r => salesKey(r) + '|' + areaKey(r), r => ({ sales: salesNama(r), area: areaNama(r), n: 0, pel: new Set(), nilai: 0, rr: [] }), (g, r) => { g.n++; g.pel.add(r.contact_id); g.nilai += num(r.nilai); g.rr.push(r); });
     laporan({ judul: 'Penawaran per salesman × ' + A.toLowerCase(), mode: opsi, rows: g.sort((a, b) => a.sales.localeCompare(b.sales, 'id') || b.nilai - a.nilai),
-      cols: [{ k: 'sales', label: 'Salesman' }, { k: 'area', label: A }, { k: 'n', label: 'Penawaran', num: true, fmt: n0, total: true }, { k: 'pel', label: 'Pelanggan', num: true, v: r => r.pel.size, fmt: n0 }, { k: 'nilai', label: 'Nilai', num: true, fmt: (v, g) => totalUang(g.rr), total: gg => totalUang(gg.flatMap(g => g.rr)) }] });
+      cols: [{ k: 'sales', label: 'Salesman' }, { k: 'area', label: A }, { k: 'n', label: 'Penawaran', num: true, fmt: n0, total: true }, { k: 'pel', label: 'Pelanggan', num: true, v: r => r.pel.size, fmt: n0 }] });
   } else if (mode === 'pel') {
     laporan({ judul: 'Penawaran per pelanggan', sub: 'Urut menurut jumlah penawaran. Klik baris untuk melihat penawaran & barangnya.', mode: opsi, rows: teratas(perPel, g => g.value * 1e15 + g.nilai, 1e9).map((g, i) => ({ ...g, rank: i + 1, brg: new Set(barisBarang(rows.filter(r => r.contact_id === g.key)).map(x => x.product_id)).size, sl: [...g.bagian].sort((a, b) => b[1] - a[1]).map(([k]) => namaS.get(k)).join(', ') })),
       klik: g => rincianPenawaran('Penawaran untuk ' + g.label, rows.filter(r => r.contact_id === g.key)),
-      cols: [{ k: 'rank', label: '#', num: true }, { k: 'sub', label: 'Kode', cls: 'nw', v: g => g.sub.split(' · ')[0] }, { k: 'label', label: 'Pelanggan' }, { k: 'sl', label: 'Salesman' }, { k: 'value', label: 'Penawaran', num: true, fmt: n0, total: true }, { k: 'brg', label: 'Jenis barang', num: true, fmt: n0 }, { k: 'nilai', label: 'Nilai', num: true, fmt: (v, g) => totalUang(g.rr), total: gg => totalUang(gg.flatMap(g => g.rr)) }] });
+      cols: [{ k: 'rank', label: '#', num: true }, { k: 'sub', label: 'Kode', cls: 'nw', v: g => g.sub.split(' · ')[0] }, { k: 'label', label: 'Pelanggan' }, { k: 'sl', label: 'Salesman' }, { k: 'value', label: 'Penawaran', num: true, fmt: n0, total: true }, { k: 'brg', label: 'Jenis barang', num: true, fmt: n0 }] });
   } else if (mode === 'brg') {
     laporan({ judul: 'Barang yang ditawarkan', sub: (subBelum ? subBelum + ' ' : '') + 'Urut menurut frekuensi. Filter satuan berlaku. Klik baris untuk melihat penawarannya.', mode: opsi, rows: teratas(perB, g => g.dok.size * 1e15 + g.nilai, 1e9).map((g, i) => ({ ...g, rank: i + 1 })),
       klik: g => rincianBarangTawar(g.label, brg.filter(x => x.product_id === g.key)),
-      cols: [{ k: 'rank', label: '#', num: true }, { k: 'kode', label: 'Kode', cls: 'nw' }, { k: 'label', label: 'Barang' }, { k: 'dok', label: 'Penawaran', num: true, v: g => g.dok.size, fmt: n0, total: true }, { k: 'pel', label: 'Pelanggan', num: true, v: g => g.pel.size, fmt: n0 }, { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'satuan', label: 'Satuan' }, { k: 'nilai', label: 'Nilai', num: true, fmt: (v, g) => totalUang(g.it), total: gg => totalUang(gg.flatMap(g => g.it)) }] });
+      cols: [{ k: 'rank', label: '#', num: true }, { k: 'kode', label: 'Kode', cls: 'nw' }, { k: 'label', label: 'Barang' }, { k: 'dok', label: 'Penawaran', num: true, v: g => g.dok.size, fmt: n0, total: true }, { k: 'pel', label: 'Pelanggan', num: true, v: g => g.pel.size, fmt: n0 }, { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, { k: 'satuan', label: 'Satuan' }] });
   } else laporan({ judul: 'Daftar penawaran harga', mode: opsi, rows: [...rows].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal))), klik: r => rincianPenawaran('Penawaran ' + (r.nomor || ''), [r]),
     cols: [{ k: 'tanggal', label: 'Tanggal', fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Nomor', cls: 'nw' }, { k: 'nama_pelanggan', label: 'Pelanggan' }, { k: 'sales', label: 'Salesman', v: salesNama }, { k: 'area', label: A, v: areaNama }, { k: 'status', label: 'Status', html: r => r.status ? `<span class="st st-${esc(String(r.status).toLowerCase().replace(/[^a-z]/g, ''))}">${esc(r.status)}</span>` : '' }, { k: 'barang', label: 'Barang', v: r => { const d = daftarBarang(r); return d.length > 2 ? d.slice(0, 2).join(', ') + ` +${d.length - 2}` : d.join(', '); } }, { k: 'qty', label: 'Qty', num: true, v: r => r.qty_belum ? '' : r.qty, fmt: v => v === '' ? '…' : qf(v), total: true }],
     sub: rows.some(r => r.qty_belum) ? `Qty ${n0(rows.filter(r => r.qty_belum).length)} dokumen belum termuat (tanda …), jadi total qty belum lengkap.` : 'Klik baris untuk melihat barang yang ditawarkan.' });

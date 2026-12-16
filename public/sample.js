@@ -281,7 +281,8 @@ function bukaCari(sel, btn) {
 function bukaCariProduk(btn) {
   const b = SM.baris[+btn.dataset.produk]; if (!b) return;
   bukaCariUmum({ btn, jenis: 'produk', nilai: b.produk ? b.produk.id : '', ri: btn.dataset.produk,
-    sumber: () => ((SM.master && SM.master.produk) || []).map(x => ({ v: x.id, kode: x.code, nama: x.name, aktif: x.aktif !== false, stok: x.stok === false ? undefined : stokProduk(x.id), satuan: x.units[0]?.name || '' })),
+    // barang nonaktif tidak ditampilkan (yang sudah terpasang di baris tetap terlihat di barisnya)
+    sumber: () => ((SM.master && SM.master.produk) || []).filter(x => x.aktif !== false).map(x => ({ v: x.id, kode: x.code, nama: x.name, kel: x.kelompok || '', aktif: true, stok: x.stok === false ? undefined : stokProduk(x.id), satuan: x.units[0]?.name || '' })),
     pilih: v => { const x = (SM.master.produk || []).find(q => q.id === v); if (x) pasangProduk(b, x); } });
 }
 $('#smBaris').addEventListener('click', e => { const bt = e.target.closest('[data-produk]'); if (bt) bukaCariProduk(bt); });
@@ -296,11 +297,11 @@ function tutupCari() { $('#smCari').hidden = true; if (CARI.btn && CARI.btn.isCo
 function gambarCari() {
   if (!CARI.sumber) return;
   const q = $('#scQ').value.trim().toLowerCase();
-  const cocok = CARI.sumber().filter(x => !q ? true : x.v && (x.kode + ' ' + x.nama).toLowerCase().includes(q));
+  const cocok = CARI.sumber().filter(x => !q ? true : x.v && (x.kode + ' ' + x.nama + ' ' + (x.kel || '')).toLowerCase().includes(q));
   CARI.isi = cocok.slice(0, MAKS_CARI);
   CARI.aktif = Math.max(0, CARI.isi.findIndex(x => x.v === CARI.nilai));
   $('#scDaftar').innerHTML = (CARI.isi.length ? CARI.isi.map((x, i) => `<li role="option" data-i="${i}"${i === CARI.aktif ? ' class="on"' : ''}${x.v && x.v === CARI.nilai ? ' aria-selected="true"' : ''}>`
-    + (x.v ? `<b>${esc(x.kode || '—')}</b><span>${esc(x.nama)}</span>${CARI.jenis === 'produk' ? selStok(x) : ''}<i class="sc-st${x.aktif ? '' : ' mati'}">${x.aktif ? 'Aktif' : 'Nonaktif'}</i>` : `<span class="muted">${esc(x.nama)}</span>`) + '</li>').join('')
+    + (x.v ? `<b>${esc(x.kode || '—')}</b><span>${esc(x.nama)}</span>${CARI.jenis === 'produk' ? `<span class="sc-kel" title="${esc(x.kel)}">${esc(x.kel || '—')}</span>` + selStok(x) : `<i class="sc-st${x.aktif ? '' : ' mati'}">${x.aktif ? 'Aktif' : 'Nonaktif'}</i>`}` : `<span class="muted">${esc(x.nama)}</span>`) + '</li>').join('')
     : '<li class="kosong">Tidak ada yang cocok.</li>')
     + (cocok.length > MAKS_CARI ? `<li class="kosong">${n0(cocok.length - MAKS_CARI)} lainnya — ketik untuk menyaring.</li>` : '');
   const on = $('#scDaftar li.on'); if (on) on.scrollIntoView({ block: 'nearest' });

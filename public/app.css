@@ -645,8 +645,9 @@ html[data-tema=gelap]{--tn:#0E2A47;--tn-2:#0B223A}
 #scDaftar li.on,#scDaftar li:hover{background:var(--hover)}
 #scDaftar li[aria-selected=true]{box-shadow:inset 3px 0 0 var(--blue)}
 #scDaftar li.kosong{display:block;cursor:default;color:var(--muted);font-style:italic}
-#smCari:not(.dg-stok) .sc-stokh{display:none}
-#smCari.dg-stok .sc-kepala,#smCari.dg-stok #scDaftar li{grid-template-columns:110px 1fr 84px 66px}
+#smCari:not(.dg-stok) .sc-stokh,#smCari:not(.dg-stok) .sc-kelh,#smCari.dg-stok .sc-sth{display:none}
+#smCari.dg-stok .sc-kepala,#smCari.dg-stok #scDaftar li{grid-template-columns:100px 1fr 120px 80px}
+.sc-kel{font-size:12.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sc-kepala .sc-stokh{text-align:right}
 .sc-stok{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink-2)}
 .sc-stok.habis{color:var(--red)}
@@ -694,3 +695,21 @@ html[data-tema=gelap]{--tn:#0E2A47;--tn-2:#0B223A}
 .kpi.klik{cursor:pointer;transition:box-shadow .15s,transform .15s}
 .kpi.klik:hover{box-shadow:0 8px 24px rgba(15,35,60,.16);transform:translateY(-1px)}
 .kpi.klik:focus-visible{outline:2px solid #66A8DD;outline-offset:2px}
+
+/* ---- tema hijau (seperti logo SMK) ---- */
+:root{--blue:#1E8A4C;--blue-50:#E5F4EB;--tn:#1F8E4E;--tn-2:#157A40;--side:#1F8E4E;--side-2:#187A42;--side-act:#11633A}
+html[data-tema=gelap]{--blue:#3DB06D;--blue-50:#13392A;--tn:#0F2E1E;--tn-2:#0B2417}
+:focus-visible,.seg input:focus-visible+span,.kpi.klik:focus-visible{outline-color:#5CC08A}
+input:focus{border-color:#5CC08A;box-shadow:0 0 0 3px rgba(30,138,76,.14)}
+.filters select:focus,.filters input:focus,.f-btn.aktif{border-color:#5CC08A}
+.co-chip{color:#16683A}
+.kpi.utama{background:radial-gradient(120% 140% at 100% 0%,#34B06A 0%,#1E8A4C 45%,#11633A 100%)}
+.kpi.utama.load{background:linear-gradient(90deg,#1E8A4C,#34B06A)}
+.side-nav a.on,.side-bottom>a.on{background:linear-gradient(135deg,#1E8A4C,#34B06A);box-shadow:0 8px 20px rgba(30,138,76,.35)}
+.avatar{background:linear-gradient(135deg,#1E8A4C,#E8A33A)}
+.leg .l{background:#1E8A4C}.leg .b{background:rgba(30,138,76,.2)}
+/* ---- bilah kemajuan muat data ---- */
+.pbar{display:block;height:6px;border-radius:999px;background:rgba(255,255,255,.28);overflow:hidden;margin-top:12px}
+.pbar i{display:block;height:100%;border-radius:999px;background:#fff;transition:width .4s ease}
+.pbar-t{display:inline-block;width:90px;vertical-align:middle;margin-right:10px}
+.pbar-t .pbar{margin:0;background:rgba(0,0,0,.08)}.pbar-t .pbar i{background:var(--blue)}
