@@ -123,10 +123,12 @@ function seragam(baris, peta) {
 // Untuk catatan per dokumen (sales_quotations): harga pada line_items memakai mata uang dokumen, sedangkan `subtotal`
 // kepala dokumen sudah dalam mata uang dasar (`subtotal_origin` = mata uang dokumen). Nilai dokumen mengikuti `subtotal`,
 // dan nilai tiap barang dibagi sebanding; sisa pembulatan masuk ke baris terakhir.
-function seragamDokumen(catatan, peta) {
+// asli: nilai tetap dalam mata uang dokumen (sesuai input, mis. USD), tanpa dibagi ke subtotal mata uang dasar
+function seragamDokumen(catatan, peta, { asli = false } = {}) {
   return catatan.flatMap(rec => {
-    const baris = seragam(pecah(rec), peta);
-    if (!isi(rec?.subtotal) || !baris.length) return baris;
+    const baris = seragam(pecah(rec), peta), mu = String(rec?.currency?.code || rec?.currency?.symbol || '').trim().toUpperCase();
+    for (const b of baris) b.mata_uang = mu;
+    if (asli || !isi(rec?.subtotal) || !baris.length) return baris;
     const total = angka(rec.subtotal), jumlah = baris.reduce((s, b) => s + b.nilai, 0);
     let sisa = total;
     baris.forEach((b, i) => { b.nilai = i === baris.length - 1 ? sisa : jumlah ? b.nilai * total / jumlah : 0; sisa -= b.nilai; });
@@ -140,10 +142,10 @@ function perDokumen(rows) {
   for (const r of rows) {
     const k = r.nomor || (r.tanggal + '|' + r.nama_pelanggan); let d = m.get(k);
     if (!d) { d = { transaction_id: k, tanggal: r.tanggal, nomor: r.nomor, status: r.status, keterangan: r.keterangan, contact_id: r.customer_id || r.kode_pelanggan || r.nama_pelanggan, kode_pelanggan: r.kode_pelanggan, nama_pelanggan: r.nama_pelanggan,
-      salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area, nama_dept: r.nama_dept, qty: 0, jumlah_item: 0, nilai: 0 }; m.set(k, d); }
+      salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area, nama_dept: r.nama_dept, qty: 0, jumlah_item: 0, nilai: 0, mata_uang: r.mata_uang || '' }; m.set(k, d); }
     d.qty += r.qty; d.jumlah_item++; d.nilai += r.nilai;
     // barang di dalam penawaran (untuk top barang yang sering ditawarkan & rincian per dokumen)
-    if (r.kode_produk || r.nama_produk) (d.items || (d.items = [])).push({ product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, satuan: r.satuan, qty: r.qty, nilai: r.nilai });
+    if (r.kode_produk || r.nama_produk) (d.items || (d.items = [])).push({ product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, satuan: r.satuan, qty: r.qty, nilai: r.nilai, mata_uang: r.mata_uang || '' });
   }
   return [...m.values()];
 }
@@ -152,7 +154,7 @@ function penawaranBaris(rows) {
   return rows.filter(r => r.kode_produk || r.nama_produk).map(r => ({ transaction_id: r.nomor, tanggal: r.tanggal, no_invoice: r.nomor, status: r.status,
     contact_id: r.customer_id || r.kode_pelanggan || r.nama_pelanggan, kode_pelanggan: r.kode_pelanggan, nama_pelanggan: r.nama_pelanggan,
     salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area,
-    product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, kelompok: r.kelompok, satuan: r.satuan, qty: r.qty, nilai: r.nilai }));
+    product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, kelompok: r.kelompok, satuan: r.satuan, qty: r.qty, nilai: r.nilai, mata_uang: r.mata_uang || '' }));
 }
 // pindah gudang: satu baris per dokumen × barang (gudang tujuan = tempat barang diminta)
 function perBaris(rows) {
@@ -184,7 +186,7 @@ const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit
 // Rincian diambil PARALEL TERBATAS (bawaan 4 sekaligus). Bila Zahir menolak / memutus koneksi (429, 5xx, galat jaringan),
 // jumlah paralel langsung turun ke 1 dan dokumen itu dicoba lagi — jadi tidak pernah lebih buruk dari cara berurutan.
 // luar (opsional): simpanan bersama lintas server (Redis) { ambil(kunci[]) → Map, simpan([[kunci, nilai]]) }.
-const ringkasDetail = j => ({ line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: gdR(j.warehouse), origin_warehouse: gdR(j.origin_warehouse), destination_warehouse: gdR(j.destination_warehouse), created: j.created && { user: j.created.user && { name: j.created.user.name } } });
+const ringkasDetail = j => ({ line_items: j.line_items.filter(Boolean).map(ringkasItem), subtotal: j.subtotal, currency: j.currency && { code: j.currency.code, symbol: j.currency.symbol }, employees: j.employees, project: j.project && { id: j.project.id, name: j.project.name }, department: j.department && { id: j.department.id, name: j.department.name }, warehouse: gdR(j.warehouse), origin_warehouse: gdR(j.origin_warehouse), destination_warehouse: gdR(j.destination_warehouse), created: j.created && { user: j.created.user && { name: j.created.user.name } } });
 async function lengkapiRincian(catatan, ambil, { simpanan, kunci, batasMs = 25000, jam = Date.now, paralel = 4, luar = null }) {
   const mulai = jam(), info = { perlu: 0, terambil: 0, kurang: 0, galat: '', dariSimpanan: 0 }, belum = new Set(), hasil = new Map();
   const capOf = rec => String(rec.updated?.time || rec.updated_at || '');
