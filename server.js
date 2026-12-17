@@ -285,6 +285,34 @@ function konteks(req) {
   const url = (ep, q = '') => { let u = base + ep + (q ? (ep.includes('?') ? '&' : '?') + q : ''); if (slug && !/[?&]slug=/.test(u)) u += (u.includes('?') ? '&' : '?') + 'slug=' + encodeURIComponent(slug); return u; };
   return { token, base, headers, slug, company, url };
 }
+// ---------- akun layanan Zahir untuk menu Sample ----------
+// Dokumen sample dibuat/dibaca memakai SATU akun Zahir yang punya izin (ZAHIR_LAYANAN_EMAIL & ZAHIR_LAYANAN_PASSWORD),
+// sehingga akun pengguna tidak perlu izin Penyesuaian Persediaan / Pindah Gudang di Zahir. Siapa yang boleh memakai
+// tetap diatur Tim & Akses dashboard (izin Input/Edit sample) — karena itu hanya aktif bila manajemen akses aktif.
+// ZAHIR_LAYANAN_SLUG (disarankan): hanya untuk database ini. Pencatat asli ditulis di keterangan dokumen.
+const SES_LAYANAN = new Map();   // server Zahir → { token, client, at }
+const layananSiap = () => !!(String(process.env.ZAHIR_LAYANAN_EMAIL || '').trim() && process.env.ZAHIR_LAYANAN_PASSWORD) && AKSES.aktif();
+async function loginLayanan(base) {
+  const email = String(process.env.ZAHIR_LAYANAN_EMAIL).trim();
+  const headers = { Authorization: 'Basic ' + Buffer.from(`${email}:${process.env.ZAHIR_LAYANAN_PASSWORD}`).toString('base64'), client: clientB64(process.env.ZAHIR_LAYANAN_CLIENT || '', null, base) };
+  const r = await zfetch(base + '/api/v2/me', headers);
+  if (!r.json?.access_token) throw Object.assign(new Error(`Akun layanan Zahir (${email}) gagal login (HTTP ${r.status}): ${pesanZ(r.json) || 'periksa ZAHIR_LAYANAN_EMAIL / ZAHIR_LAYANAN_PASSWORD di Vercel'}`), { status: 502 });
+  let client = ''; try { const c = r.headers.get('client') || r.headers.get('x-client') || r.json.client; client = typeof c === 'string' ? c.trim() : ''; } catch {}
+  console.log(`[layanan] login ${email} ke ${hostOf(base)}`);
+  return { token: r.json.access_token, client, at: Date.now() };
+}
+// konteks permintaan Zahir memakai akun layanan (perusahaan/slug tetap milik sesi pengguna); tanpa konfigurasi → konteks pengguna
+async function konteksLayanan(a) {
+  if (!layananSiap()) return a;
+  const slugBoleh = String(process.env.ZAHIR_LAYANAN_SLUG || '').trim().toLowerCase();
+  if (slugBoleh && slugBoleh !== String(a.slug || '').toLowerCase()) return a;
+  let s = SES_LAYANAN.get(a.base);
+  if (!s || Date.now() - s.at > 3600 * 1000) { s = await loginLayanan(a.base); SES_LAYANAN.set(a.base, s); }
+  const headers = { ...a.headers, Authorization: 'Bearer ' + s.token, client: clientB64(s.client || process.env.ZAHIR_LAYANAN_CLIENT || '', s.token, a.base) };
+  return { ...a, token: s.token, headers, layanan: true };
+}
+const OLEH_X = /\s*·\s*dicatat oleh\s+\S+\s*$/i;
+const tandaiPencatat = (desk, email) => { const akhir = email ? ' · dicatat oleh ' + email : ''; return String(desk || '').replace(OLEH_X, '').slice(0, 250 - akhir.length) + akhir; };
 async function requireAuth(req, res) {
   let k; try { k = konteks(req); } catch (e) { res.status(e.status || 400).json({ error: e.message }); return null; }
   const key = idOf(k.token, k.base, k.slug, k.company);
@@ -506,9 +534,10 @@ app.get('/laporan/:jenis', async (req, res) => {
     if (jenis === 'sample') {
       // tiga sumber: penyesuaian (Sample In & Sample Out lama), pindah gudang (Sample Out), pemakaian. Sumber tambahan yang gagal tidak menggagalkan semuanya.
       let mentah = [], belum = new Set(), info = null; const peringatan = [], gagal = [];
+      const aS = await konteksLayanan(a);
       for (const [sub, tag] of [['sample', 'adj'], ['sampleTf', 'tf'], ['samplePakai', 'pakai']]) {
         try {
-          const h = await ambilSaring(a, sub, d1, d2, { segar, cepat });
+          const h = await ambilSaring(aS, sub, d1, d2, { segar, cepat });
           mentah.push(...h.mentah.map(d => ({ ...d, _sumber: tag })));
           if (h.rinci) { h.rinci.belum.forEach(n => belum.add(n)); info = info ? { ...info, terambil: (info.terambil || 0) + (h.rinci.info.terambil || 0), kurang: (info.kurang || 0) + (h.rinci.info.kurang || 0) } : h.rinci.info; }
         } catch (e) {
@@ -553,7 +582,7 @@ async function wajibSample(req, res, perlu = 'input') {
   try {
     const i = await izinDari(req, a.token), boleh = perlu === 'input' ? i.sample : perlu === 'edit' ? i.sampleEdit : (i.sample || i.sampleEdit || i.admin);   // admin: daftar proyek untuk halaman Tim & Akses
     if (!boleh) throw Object.assign(new Error(perlu === 'edit' ? 'Peran Anda tidak memiliki izin mengubah sample' : 'Peran Anda tidak memiliki izin input sample'), { status: 403 });
-    return { a, izin: i };
+    return { a: await konteksLayanan(a), izin: i };
   }
   catch (e) { balasGalat(res, e); return null; }
 }
@@ -738,6 +767,7 @@ app.put('/sample/:id', async (req, res) => {
     if (izin.hpp === false && sumber === 'adj') await isiHargaServer(a, b, lama);
     const payload = payloadSample(b, sumber);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
+    if (a.layanan) { const m = /dicatat oleh\s+(\S+)\s*$/i.exec(String(lama.description || '')); payload.description = tandaiPencatat(payload.description, m ? m[1] : izin.email); }
     if (sumber === 'pakai') delete payload.status;   // ubah isi saja, status dokumen tetap
     payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Koreksi';   // Zahir mewajibkan alasan saat dokumen diubah
     const url = a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(lama.id));
@@ -794,6 +824,7 @@ app.post('/sample', async (req, res) => {
     if (!deptBoleh(izin, b.departemen)) return res.status(403).json({ error: 'Departemen harus salah satu departemen yang diizinkan untuk Anda' });
     if (izin.hpp === false && SUMBER_JENIS[b.jenis] === 'adj') await isiHargaServer(a, b);
     const payload = payloadSample(b);
+    if (a.layanan) payload.description = tandaiPencatat(payload.description, izin.email);
     // salesman: dokumen sample wajib memakai proyeknya sendiri (supaya tidak mencatat atas nama salesman lain)
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     const kunci = idOf(a.owner, String(b.kunci || '').slice(0, 64));

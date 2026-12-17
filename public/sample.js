@@ -235,7 +235,7 @@ function isiDariDokumen(m, dok) {
   const pastikan = (sel, id, nama) => { if (id && ![...sel.options].some(o => o.value === id)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(id)}">${esc(nama || id)}</option>`); sel.value = id || ''; };
   pastikan($('#smGudang'), dok.gudang); pastikan($('#smDept'), dok.departemen); pastikan($('#smProyek'), dok.proyek); if (dok.keGudang) pastikan($('#smKeGudang'), dok.keGudang, dok.keGudangNama);
   $('#smTanggal').value = dok.tanggal || ymd(new Date()); $('#smNomor').value = dok.nomor || '';
-  $('#smDesk').value = String(dok.deskripsi || '').replace(/^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i, '');
+  $('#smDesk').value = String(dok.deskripsi || '').replace(/^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i, '').replace(/\s*·\s*dicatat oleh\s+\S+\s*$/i, '');
   SM.baris = (dok.baris || []).map(x => {
     let p = m.produk.find(q => q.id === x.produk.id);
     if (!p) p = { id: x.produk.id, code: x.produk.code, name: x.produk.name || x.produk.code || '(produk)', units: [], hpp: 0 };

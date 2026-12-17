@@ -1293,7 +1293,7 @@ const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : j === 
 const gudangS = r => r.ke_gudang ? `${r.nama_gudang || '—'} → ${r.ke_gudang}` : r.nama_gudang || '';
 // menu Sample: kartu aksi Sample In / Sample Out + daftar transaksinya (tanpa kartu KPI & grafik)
 const qtyHtml = v => { const n = num(v); return `<b class="qty-${n < 0 ? 'out' : 'in'}">${n > 0 ? '+' : n < 0 ? '−' : ''}${esc(qf(Math.abs(n)))}</b>`; };
-const deskTambahan = t => String(t || '').replace(/^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i, '') || '—';
+const deskTambahan = t => String(t || '').replace(/^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i, '').replace(/\s*·\s*dicatat oleh\s+\S+\s*$/i, '') || '—';
 function pgSample(all) {
   $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
   const fj = VIEW.sampleJ || 'semua', rows = fj === 'semua' ? all : all.filter(r => r.jenis === fj);   // tanpa filter atas: semua transaksi 12 bulan terakhir

@@ -257,7 +257,7 @@ function sampleBaris(catatan) {
       const harga = angka(x.unit_cost ?? x.cost ?? x.unit_price) || (sumber !== 'adj' ? angka(x.product?.unit_cogs ?? x.product?.unit_cost) : 0), dept = x.department || d.department || {}, pr = x.project || d.project || {};
       const gd = (sumber === 'tf' ? x.origin_warehouse || d.origin_warehouse : x.warehouse || d.warehouse) || {}, ke = sumber === 'tf' ? x.destination_warehouse || d.destination_warehouse || {} : {};
       out.push({ transaction_id: String(d.id || d.number || ''), sumber, tanggal: tgl10(d.date), nomor: String(d.number || ''), jenis: sumber === 'tf' ? 'out' : sumber === 'pakai' || /^\s*sample\s*pemakaian\b/i.test(String(d.description || '')) ? 'pakai' : qty < 0 ? 'out' : 'in', baris: i + 1, ke_gudang: String(ke.name || ''),
-        keterangan: String(d.description || ''), status: String(d.status?.name || d.status || ''), dibuat: String(d.created?.user?.name || ''),
+        keterangan: String(d.description || ''), status: String(d.status?.name || d.status || ''), dibuat: (/dicatat oleh\s+(\S+)\s*$/i.exec(String(d.description || '')) || [])[1] || String(d.created?.user?.name || ''),
         warehouse_id: String(gd.id || gd.name || ''), nama_gudang: String(gd.name || ''), project_id: String(dept.name || ''), nama_area: String(dept.name || ''),
         salesman_id: String(pr.id || pr.name || ''), nama_salesman: String(pr.name || ''),
         product_id: String(x.product?.id || x.product?.code || ''), kode_produk: String(x.product?.code || ''), nama_produk: String(x.product?.name || ''), satuan: String(x.unit?.name || x.unit?.code || ''),
