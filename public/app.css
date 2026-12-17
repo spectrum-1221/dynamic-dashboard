@@ -735,3 +735,5 @@ html[data-tema=gelap] .ak-bar.ubah{background:#3A2C12}
 .stokmin li i{font-style:normal;font-size:12px;font-weight:700;text-align:center;padding:3px 8px;border-radius:999px;background:var(--green-50);color:var(--green)}
 .stokmin li.habis i{background:var(--red-50);color:var(--red)}.stokmin li.tipis i{background:var(--amber-50);color:var(--amber)}
 .st.st-stok-habis{background:var(--red-50);color:var(--red)}.st.st-stok-tipis{background:var(--amber-50);color:var(--amber)}.st.st-stok-aman{background:var(--green-50);color:var(--green)}.st.st-stok-na{background:var(--track);color:var(--muted)}
+
+.cek-kecil{display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:12.5px;color:var(--ink-2);cursor:pointer}

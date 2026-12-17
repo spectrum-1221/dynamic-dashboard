@@ -13,6 +13,8 @@ const LAPORAN = {
   // dengan filter supplier[id] — lihat server.js pembelianPerPemasok. Bentuk respons terverifikasi: product, category, unit, quantity, purchase_amount.
   pembelian: { ep: '/api/v2/reports/product_purchased', query: {}, period: ['daily'], khusus: true },
   // cadangan sumber daftar pemasok bila /api/v2/contacts tidak terbaca; tidak bisa diminta langsung
+  // daftar harga jual (pricelist) dari data produk Zahir, termasuk multiprice (selling_prices) — lihat server.js daftarHarga
+  harga: { ep: '/api/v2/products', query: {}, period: [null], khusus: true },
   pembelianFaktur: { ep: '/api/v2/reports/purchases_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   // riwayat Sample In / Sample Out yang dibuat dari dashboard: dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…"
   sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, rincianSelalu: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },

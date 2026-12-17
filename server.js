@@ -461,6 +461,44 @@ async function ambilSaring(a, jenis, d1, d2, { segar = false, cepat = false } = 
   }
   return { mentah, rinci };
 }
+// ---- Harga jual barang (pricelist): unit_price + multiprice (selling_prices) dari data produk; disimpan 10 menit ----
+const HARGA_SIMPAN = new Map();
+const ringkasMulti = s => ({ satuan: s.unit?.name || s.unit?.code || '', kelPelanggan: s.customer_classification?.name || '', dept: s.department?.name || '', proyek: s.project?.name || '',
+  qtyMin: s.quantity?.minimum ?? null, qtyMaks: s.quantity?.maximum ?? null, hariMin: s.due_days?.minimum ?? null, hariMaks: s.due_days?.maximum ?? null,
+  harga: Number(s.price?.amount ?? s.price ?? s.amount) || 0, diskon: Number(s.price?.rate) || 0, mata_uang: s.currency?.code || '' });
+async function daftarHarga(a, segar = false) {
+  const k = idOf(a.token, a.base, a.slug, a.company, 'harga'), ada = HARGA_SIMPAN.get(k);
+  if (ada && !segar && Date.now() - ada.at < 10 * 60 * 1000) return ada.list;
+  const per = 500, mentah = [], lihat = new Set();
+  for (let page = 1; page <= 60; page++) {
+    const r = await zfetch(a.url('/api/v2/products', `per_page=${per}&page=${page}&includes[selling_prices]=true`), a.headers);
+    if (r.status >= 300) { if (page > 1) break; throw Object.assign(new Error('/api/v2/products: ' + (pesanZ(r.json) || 'HTTP ' + r.status)), { status: r.status === 401 ? 401 : 502 }); }
+    const rows = LAP.listOf(r.json); let baru = 0;
+    for (const x of rows) if (x && x.id && !lihat.has(x.id)) { lihat.add(x.id); mentah.push(x); baru++; }
+    const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
+    if (!baru || (tp ? page >= tp : rows.length < per)) break;
+  }
+  const list = mentah.filter(x => x.is_salable !== false).map(x => ({
+    id: x.id, code: x.code_formatted || x.code || '', name: x.name || '', kelompok: x.category?.name || x.product_category?.name || '',
+    satuan: x.unit?.name || x.unit?.code || '', harga: Number(x.unit_price) || 0, termasukPajak: !!x.is_unit_price_after_tax, hargaPajak: Number(x.unit_price_after_tax) || 0,
+    aktif: x.is_active !== false, jasa: !!x.is_service,
+    // daftar produk mungkin tidak menyertakan selling_prices: null = belum diketahui (diambil dari detail saat dibuka)
+    multi: Array.isArray(x.selling_prices) ? x.selling_prices.filter(Boolean).map(ringkasMulti) : null }));
+  HARGA_SIMPAN.set(k, { at: Date.now(), list }); if (HARGA_SIMPAN.size > 50) HARGA_SIMPAN.delete(HARGA_SIMPAN.keys().next().value);
+  return list;
+}
+app.get('/harga-jual/:id', async (req, res) => {
+  const a = await requireAuth(req, res); if (!a) return;
+  let izin; try { izin = await izinDari(req, a.token); } catch (e) { return balasGalat(res, e); }
+  if (!AKSES.bolehLaporan(izin, 'harga')) return res.status(403).json({ error: 'Peran Anda tidak memiliki akses ke menu Harga Jual' });
+  const id = String(req.params.id || ''); if (!UUID.test(id)) return res.status(400).json({ error: 'Produk tidak valid' });
+  try {
+    const r = await zfetch(a.url('/api/v2/products/' + id), a.headers), x = r.json?.data && !r.json.id ? r.json.data : r.json;
+    if (r.status >= 300 || !x) return res.status(502).json({ error: 'Produk: ' + (pesanZ(r.json) || 'HTTP ' + r.status) });
+    if (izin.kelompok && !izin.kelompok.map(s => s.toLowerCase()).includes(String(x.category?.name || '').toLowerCase())) return res.status(403).json({ error: 'Kelompok produk ini tidak diizinkan untuk Anda' });
+    res.json({ id, harga: Number(x.unit_price) || 0, multi: (x.selling_prices || []).filter(Boolean).map(ringkasMulti) });
+  } catch (e) { balasGalat(res, e); }
+});
 // ---- Top Pembelian per pemasok: /api/v2/reports/product_purchased?supplier[id]=… untuk tiap pemasok ----
 const PEMASOK = new Map(), BELI_SIMPAN = new Map();   // daftar pemasok per perusahaan (10 menit); hasil per pemasok & rentang (2 menit)
 async function semuaHalaman(a, ep, qs, maksHal = 40, per = 500, info = null) {
@@ -533,6 +571,7 @@ app.get('/laporan/:jenis', async (req, res) => {
   // cepat=1: hanya daftar dokumen (rincian yang sudah tersimpan tetap dipakai; sisanya ditandai qty belum termuat). segar=1: lewati simpanan daftar.
   const cepat = req.query.cepat === '1', segar = req.query.segar === '1', t0 = Date.now(); let tDaftar = 0, tRincian = 0;
   try {
+    if (jenis === 'harga') return kirimJson(req, res, { waktu: { total: Date.now() - t0 }, rows: saringMaster('produk', await daftarHarga(a, segar), izin) });
     if (jenis === 'pembelian') {
       let h;
       if (izin.departemen) {   // laporan Produk Dibeli disaring per departemen yang diizinkan

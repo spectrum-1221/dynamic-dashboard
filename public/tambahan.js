@@ -125,7 +125,7 @@ function cetakPdf() {
 /* ================= TIM & AKSES ================= */
 // Hak akses per peran (ACL): matriks peran × menu & izin, lalu tiap email diberi satu peran.
 let AK = null, AK_PROYEK = [], AK_UBAH = false;
-const AK_MENU = [['analitik', 'Analitik'], ['penawaran', 'Penawaran Harga'], ['pelanggan', 'Top Pelanggan'], ['barang', 'Top Barang'], ['diminta', 'Barang Diminta'], ['pembelian', 'Top Pembelian'], ['sample', 'Sample']];
+const AK_MENU = [['analitik', 'Analitik'], ['penawaran', 'Penawaran Harga'], ['pelanggan', 'Top Pelanggan'], ['barang', 'Top Barang'], ['diminta', 'Barang Diminta'], ['pembelian', 'Top Pembelian'], ['sample', 'Sample'], ['harga', 'Harga Jual']];
 const AK_IZIN = [['hpp', 'Lihat HPP'], ['ex:csv', 'Ekspor CSV'], ['ex:excel', 'Ekspor Excel'], ['ex:pdf', 'Ekspor PDF'], ['ex:cetak', 'Cetak'], ['sample', 'Input sample'], ['sampleEdit', 'Edit sample'], ['akses', 'Kelola akses']];
 let AK_DEPT = [], AK_KEL = [];   // daftar departemen & kelompok produk dari Zahir untuk batasan per pengguna
 const nilaiIzin = (p, k) => k.startsWith('ex:') ? (p.eksporJenis || []).includes(k.slice(3)) : !!p[k];
