@@ -2,6 +2,27 @@
 'use strict';
 
 /* ================= ANALITIK ================= */
+// Konversi penawaran → faktur: penawaran terkonversi bila dalam KONV_HARI hari setelah tanggalnya ada faktur ke pelanggan yang sama
+// yang memuat minimal satu barang yang ditawarkan (bila rincian barang penawaran belum termuat: faktur apa pun ke pelanggan itu).
+const KONV_HARI = 60;
+function konversi(rows) {
+  const fak = new Map();
+  for (const r of rows) if (r.sumber === 'jual') { const k = r.contact_id || ''; if (!fak.has(k)) fak.set(k, []); fak.get(k).push(r); }
+  const q = rows.filter(r => r.sumber === 'pen').map(r => {
+    const brg = new Set((r.items || []).map(x => x.product_id)), akhir = geserHari(r.tanggal, KONV_HARI);
+    const cocok = (fak.get(r.contact_id || '') || []).filter(f => f.tanggal >= r.tanggal && f.tanggal <= akhir && (!brg.size || brg.has(f.product_id)));
+    const pertama = cocok.reduce((m, f) => !m || f.tanggal < m ? f.tanggal : m, '');
+    return { r, konv: cocok.length > 0, baris: cocok, faktur: [...new Set(cocok.map(f => f.no_invoice || f.nomor || f.transaction_id))], hari: pertama ? Math.round((dariYmd(pertama) - dariYmd(r.tanggal)) / 864e5) : null };
+  });
+  return { q };
+}
+function rincianKonversi(judul, qs) {
+  rincian(judul, `${n0(qs.length)} penawaran · ${n0(qs.filter(q => q.konv).length)} jadi faktur (≤ ${KONV_HARI} hari)`,
+    [{ k: 'tanggal', label: 'Tanggal', v: q => q.r.tanggal, fmt: tgl, cls: 'nw' }, { k: 'nomor', label: 'Penawaran', v: q => q.r.nomor, cls: 'nw' }, { k: 'pel', label: 'Pelanggan', v: q => q.r.nama_pelanggan },
+      { k: 's', label: 'Salesman', v: q => salesNama(q.r) }, { k: 'brg', label: 'Barang ditawarkan', v: q => daftarBarang(q.r).join(', ') }, { k: 'st', label: 'Status', v: q => q.konv ? 'Jadi faktur' : 'Belum' },
+      { k: 'fk', label: 'Faktur', v: q => q.faktur.join(', ') }, { k: 'hari', label: 'Hari ke faktur', num: true, v: q => q.hari ?? '', fmt: v => v === '' ? '—' : n0(v) }, { k: 'vf', label: 'Nilai faktur terkait', num: true, v: q => q.baris.reduce((s, b) => s + num(b.nilai), 0), fmt: rp, total: true }],
+    [...qs].sort((a, b) => String(b.r.tanggal).localeCompare(String(a.r.tanggal))));
+}
 function pgAnalitik(all) {
   const A = labelArea(), rows = saring(all), d = dataLalu(), cmp = d && !d.gagal ? d : null;
   const pen = rr => rr.filter(r => r.sumber === 'pen'), jual = rr => rr.filter(r => r.sumber === 'jual');
@@ -9,11 +30,11 @@ function pgAnalitik(all) {
   const rasio = rr => nPen(rr) ? nJual(rr) / nPen(rr) * 100 : null;
   const membeli = rr => { const t = new Set(pen(rr).map(r => r.contact_id)), b = new Set(jual(rr).map(r => r.contact_id)); return t.size ? [...t].filter(x => b.has(x)).length / t.size * 100 : null; };
   const persen = v => v == null ? '—' : v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
-  const B = banding(rows);
+  const B = banding(rows), KV = konversi(rows), konvPct = rr => { const k = rr === rows ? KV : konversi(rr); return k.q.length ? k.q.filter(q => q.konv).length / k.q.length * 100 : null; };
   $('#kpis').innerHTML = kpi('Penjualan', rpS(nJual(rows)), n0(banyak(r => r.transaction_id)(jual(rows))) + ' faktur', rp(nJual(rows)), { hero: true, ikon: 'uang', spark: seri(jual(rows), r => num(r.nilai)), banding: B(nJual, rpS) })
     + kpi('Nilai penawaran', rpS(nPen(rows)), n0(pen(rows).length) + ' penawaran', rp(nPen(rows)), { ikon: 'dok', warna: '#E8503A', spark: seri(pen(rows), r => num(r.nilai)), banding: B(nPen, rpS) })
     + kpi('Rasio penjualan ÷ penawaran', persen(rasio(rows)), 'nilai, bukan konversi', '', { ikon: 'persen', warna: '#2E9E5B', banding: B(rasio, persen, true) })
-    + kpi('Pelanggan ditawari yang membeli', persen(membeli(rows)), 'pada periode yang sama', '', { ikon: 'orang', warna: '#E39B2C', banding: B(membeli, persen, true) });
+    + kpi('Konversi penawaran → faktur', persen(konvPct(rows)), `${n0(KV.q.filter(q => q.konv).length)} dari ${n0(KV.q.length)} penawaran · ≤ ${KONV_HARI} hari`, '', { ikon: 'orang', warna: '#E39B2C', banding: B(konvPct, persen, true) });
 
   $('#charts').innerHTML = card('cT', 'Tren penjualan', 'Dari faktur penjualan', pilihGrafik(), 'span2') + card('cA', 'Penjualan per salesman', 'Klik untuk menyaring') + card('cB', 'Nilai penawaran per salesman', 'Klik untuk menyaring');
   $('#cT .card-b').innerHTML = tren(jual(rows), r => num(r.nilai), { label: 'Penjualan', hitung: r => r.transaction_id, rowsLalu: jual(saring(d?.rows || [])) });
@@ -24,7 +45,27 @@ function pgAnalitik(all) {
   }
 
   const mode = VIEW.analitik || 'sales';
-  const opsi = { opts: [['sales', 'Kinerja salesman'], ['pel', 'Perubahan pelanggan'], ['brg', 'Perubahan barang']], val: mode, fn: v => { VIEW.analitik = v; pgAnalitik(all); } };
+  const opsi = { opts: [['sales', 'Kinerja salesman'], ['konvS', 'Konversi per salesman'], ['konvP', 'Konversi per pelanggan'], ['pel', 'Perubahan pelanggan'], ['brg', 'Perubahan barang']], val: mode, fn: v => { VIEW.analitik = v; pgAnalitik(all); } };
+  if (mode === 'konvS' || mode === 'konvP') {
+    const perS = mode === 'konvS', m = new Map();
+    for (const q of KV.q) {
+      const k = perS ? salesKey(q.r) : q.r.contact_id || TANPA; let g = m.get(k);
+      if (!g) { g = { key: k, nama: perS ? salesNama(q.r) : q.r.nama_pelanggan || '(tanpa nama)', kode: perS ? '' : q.r.kode_pelanggan || '', sales: new Set(), q: [], baris: new Set() }; m.set(k, g); }
+      g.q.push(q); g.sales.add(salesNama(q.r)); q.baris.forEach(b => g.baris.add(b));
+    }
+    const out = [...m.values()].map(g => { const kv = g.q.filter(q => q.konv), hari = kv.map(q => q.hari); return { ...g, n: g.q.length, nKonv: kv.length, pct: g.q.length ? kv.length / g.q.length * 100 : 0,
+      vPen: g.q.reduce((s, q) => s + num(q.r.nilai), 0), vFaktur: [...g.baris].reduce((s, b) => s + num(b.nilai), 0), rata: hari.length ? hari.reduce((s, x) => s + x, 0) / hari.length : null }; })
+      .sort((a, b) => b.pct - a.pct || b.n - a.n);
+    laporan({ judul: perS ? 'Konversi penawaran per salesman' : 'Konversi penawaran per pelanggan', mode: opsi, rows: out,
+      sub: `Penawaran dihitung <b>terkonversi</b> bila dalam ${KONV_HARI} hari setelah tanggal penawaran ada faktur ke pelanggan yang sama yang memuat minimal satu barang yang ditawarkan. Faktur yang diperiksa hanya yang ada di periode ini, jadi penawaran di akhir periode bisa belum sempat jadi faktur. Klik baris untuk melihat penawarannya.`,
+      klik: g => rincianKonversi((perS ? 'Penawaran ' : 'Penawaran untuk ') + g.nama, g.q),
+      cols: [...(perS ? [] : [{ k: 'kode', label: 'Kode', cls: 'nw' }]), { k: 'nama', label: perS ? 'Salesman' : 'Pelanggan' }, ...(perS ? [] : [{ k: 'sl', label: 'Salesman', v: g => [...g.sales].join(', ') }]),
+        { k: 'n', label: 'Penawaran', num: true, fmt: n0, total: true }, { k: 'nKonv', label: 'Jadi faktur', num: true, fmt: n0, total: true },
+        { k: 'pct', label: 'Konversi', num: true, fmt: v => persen(v), total: rr => persen(rr.reduce((s, g) => s + g.n, 0) ? rr.reduce((s, g) => s + g.nKonv, 0) / rr.reduce((s, g) => s + g.n, 0) * 100 : null) },
+        { k: 'vPen', label: 'Nilai penawaran', num: true, fmt: rp, total: true }, { k: 'vFaktur', label: 'Nilai faktur terkait', num: true, fmt: rp, total: true },
+        { k: 'rata', label: 'Rata-rata hari', num: true, v: g => g.rata ?? '', fmt: v => v === '' ? '—' : v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' hari' }] });
+    return;
+  }
   // kolom perbandingan memakai periode ini yang dipotong sampai tanggal setara
   const kini = cmp ? rows.filter(r => r.tanggal <= cmp.p.akhir) : rows, lalu = cmp ? saring(cmp.rows) : [];
   const ubah = (a, b) => b ? (a - b) / Math.abs(b) * 100 : null;

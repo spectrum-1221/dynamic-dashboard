@@ -17,6 +17,7 @@
     { "source": "/laporan/:jenis", "destination": "/api" },
     { "source": "/master/:jenis", "destination": "/api" },
     { "source": "/stok", "destination": "/api" },
+    { "source": "/stok-min", "destination": "/api" },
     { "source": "/sample", "destination": "/api" },
     { "source": "/sample/:id", "destination": "/api" }
   ],

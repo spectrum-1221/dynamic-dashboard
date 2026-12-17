@@ -177,7 +177,7 @@ async function muatIzin() { const i = await api('/akses/saya'); IZIN_AT = Date.n
 function pakaiIzin() {
   $$('[data-nav]').forEach(a => { const n = a.dataset.nav; if (n === 'akses') a.classList.toggle('hide', !!IZIN && IZIN.aktif && !IZIN.admin); else if (n !== 'pengaturan' && n !== 'perusahaan') a.classList.toggle('hide', !!IZIN && !bolehMenu(n)); });
   document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
-  for (const [id, j] of [['#btnCsv', 'csv'], ['#btnXlsx', 'excel'], ['#btnPdf', 'pdf'], ['#btnCetak', 'cetak'], ['#btnCsvDrill', 'csv']]) { const b = $(id); if (b) b.classList.toggle('hide', !!IZIN && !(IZIN.ekspor && (!Array.isArray(IZIN.eksporJenis) || IZIN.eksporJenis.includes(j)))); }
+  for (const [id, j] of [['#btnCsv', 'csv'], ['#btnXlsx', 'excel'], ['#btnPdf', 'pdf'], ['#btnCetak', 'cetak'], ['#btnCsvDrill', 'csv'], ['#btnXlsxDrill', 'excel']]) { const b = $(id); if (b) b.classList.toggle('hide', !!IZIN && !(IZIN.ekspor && (!Array.isArray(IZIN.eksporJenis) || IZIN.eksporJenis.includes(j)))); }
   document.body.classList.toggle('tanpa-hpp', !!IZIN && IZIN.hpp === false);
   if (typeof aturAksiSample === 'function') aturAksiSample();   // kartu input sample bergantung pada izin
 }
@@ -675,8 +675,14 @@ function gambarLaporan() {
 }
 $('#dCari').addEventListener('input', () => gambarLaporan());
 const csvSel = v => { const t = String(v ?? ''); return /[",;\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+// nilai sel untuk ekspor: angka tetap angka; kolom yang tampil sebagai persen / poin / teks diekspor seperti tampilannya
+function nilaiEkspor(c, r) {
+  const v = c.v ? c.v(r) : r[c.k];
+  if (c.num && c.fmt) { const t = String(c.fmt(v, r) ?? ''); if (/%|poin|baru|^—$/.test(t)) return t; }
+  return c.num ? (v === '' || v == null ? '' : num(v)) : String(v ?? '');
+}
 function unduhCsv(nama, cols, rows) {
-  const isi = [cols.map(c => csvSel(c.label)).join(';'), ...rows.map(r => cols.map(c => { const v = c.v ? c.v(r) : r[c.k]; return csvSel(c.num ? String(num(v)).replace('.', ',') : /^[=+\-@\t\r]/.test(String(v ?? '')) ? "'" + v : v); }).join(';'))].join('\r\n');
+  const isi = [cols.map(c => csvSel(c.label)).join(';'), ...rows.map(r => cols.map(c => { const v = nilaiEkspor(c, r); return csvSel(typeof v === 'number' ? String(v).replace('.', ',') : /^[=+\-@\t\r]/.test(String(v ?? '')) ? "'" + v : v); }).join(';'))].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + isi], { type: 'text/csv;charset=utf-8' })); a.download = nama + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const namaBerkas = () => { const { dari, sampai } = periode(); return `${RPT.judul.replace(/[^\w]+/g, '-').toLowerCase()}-${dari}-sd-${sampai}`; };
@@ -703,6 +709,14 @@ function rincian(judul, sub, cols, rows) {
   $('#drFoot').innerHTML = rows.length ? '<tr>' + cols.map((c, i) => `<td class="${c.num ? 'num' : ''}">${i === 0 ? n0(rows.length) + ' baris' : c.total ? esc(totalKol(c, rows)) : ''}</td>`).join('') + '</tr>' : '';
   $('#dlgData').showModal();
 }
+$('#btnXlsxDrill').onclick = () => {
+  if (!DRILL) return; if (!bolehEkspor('excel')) return toast('Peran Anda tidak memiliki izin ekspor Excel');
+  const { cols, rows, judul } = DRILL, tot = cols.some(c => c.total) && rows.length;
+  const isi = [[judul], [$('#dlgSub').textContent], [], cols.map(c => c.label), ...rows.map(r => cols.map(c => nilaiEkspor(c, r))),
+    ...(tot ? [cols.map((c, i) => i === 0 ? 'Total' : c.total ? (typeof c.total === 'function' ? c.total(rows) : rows.reduce((s, r) => s + num(c.v ? c.v(r) : r[c.k]), 0)) : '')] : [])];
+  const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([buatXlsx([{ nama: 'Rincian', rows: isi }])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  el.download = judul.replace(/[^\w]+/g, '-').toLowerCase().replace(/^-|-$/g, '') + '.xlsx'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 4000);
+};
 $('#btnCsvDrill').onclick = () => DRILL && siapEksporDrill() && unduhCsv(DRILL.judul.replace(/[^\w]+/g, '-').toLowerCase(), DRILL.cols, DRILL.rows);
 
 // ---- filter satuan (seperti filter Excel) ----
@@ -1131,6 +1145,16 @@ function pgTopJual(all, jenis) {
     onSeg(jenis + 'Komp', v => { VIEW[jenis + 'K'] = v; pgTopJual(all, jenis); });
   } else { ca.innerHTML = bars(t15.map(g => ({ key: g.key, label: g.nama, sub: [g.kode, g.satuan].filter(Boolean).join(' · '), value: g[metrik] })), { fmt, full, avatar: 'kotak', totalSemua: metrik === 'qty' ? rows.reduce((s, r) => s + num(r.qty), 0) : total }); ikatBars(ca, lihat); }
   onSeg(jenis + 'Met', v => { VIEW[jenis + 'M'] = v; pgTopJual(all, jenis); });
+  if (!isP) {
+    muatStokMin(t15.map(g => g.key));
+    const daftar = t15.map(g => ({ g, s: stokMin(g.key) })).filter(x => x.s && x.s.minimum > 0).sort((a, b) => pctStok(a.s) - pctStok(b.s));
+    const belum = t15.some(g => STOK_MIN_P && !STOK_MIN.has(coKey() + '|' + g.key));
+    $('#charts').insertAdjacentHTML('beforeend', card('cS', 'Peringatan stok minimum', 'Barang di Top 15 · stok semua gudang dibanding stok minimum di Zahir · merah = di bawah minimum, kuning = ≤ 120% minimum'));
+    const kurang = daftar.filter(x => pctStok(x.s) <= 1.2);
+    $('#cS .card-b').innerHTML = belum && !daftar.length ? '<div class="empty">Mengambil stok dari Zahir…</div>'
+      : !daftar.length ? '<div class="empty">Stok minimum belum diisi di Zahir untuk barang-barang ini.</div>'
+      : `<p class="muted small">${kurang.length ? `<b>${n0(kurang.length)}</b> barang laris perlu diisi ulang.` : 'Semua barang laris di atas stok minimum.'}</p><ol class="stokmin">` + daftar.map(({ g, s }) => { const st = statusStok(s); return `<li class="${st.c}"><span><b>${esc(g.nama)}</b><small>${esc([g.kode, s.satuan].filter(Boolean).join(' · '))}</small></span><span class="nw">${qf(s.tersedia)} / min ${qf(s.minimum)}</span><i>${esc(st.t)}</i></li>`; }).join('') + '</ol>';
+  }
   const cb = $('#cB .card-b'); const pilihS = k => { $('#fSales').value = k; gambarUlang(); };
   cb.innerHTML = donut(perSales, { judulTengah: 'Penjualan' }); ikatBars(cb, pilihS);
   $('#cT .card-b').innerHTML = tren(rows, r => num(metrik === 'qty' ? r.qty : r.nilai), metrik === 'qty' ? { fmt: qf, full: v => qf(v) + ' qty', label: 'Qty terjual', warna: '#2E9E5B', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) } : { label: 'Penjualan', hitung: r => r.transaction_id, rowsLalu: saring(dataLalu()?.rows || []) });
@@ -1142,7 +1166,9 @@ function pgTopJual(all, jenis) {
     ...(isP ? [] : [{ k: 'kelompok', label: 'Kelompok' }]),
     { k: 'sl', label: 'Salesman', v: r => utama(r.sl).join(', ') }, { k: 'ar', label: A, v: r => utama(r.ar).slice(0, 3).join(', ') + (r.ar.size > 3 ? ` +${r.ar.size - 3}` : '') },
     { k: 'fk', label: 'Faktur', num: true, v: r => r.fk.size, fmt: n0, total: true }, { k: 'lawan', label: isP ? 'Jenis barang' : 'Pelanggan', num: true, v: r => r.lawan.size, fmt: n0 },
-    { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, ...(isP ? [] : [{ k: 'satuan', label: 'Satuan' }]),
+    { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, ...(isP ? [] : [{ k: 'satuan', label: 'Satuan' },
+      { k: 'stok', label: 'Stok', num: true, v: r => stokMin(r.key)?.tersedia ?? '', fmt: v => v === '' ? '—' : qf(v) },
+      { k: 'stokSt', label: 'Status stok', v: r => statusStok(stokMin(r.key))?.t || '', html: r => { const st = statusStok(stokMin(r.key)); return st ? `<span class="st st-stok-${st.c || 'na'}">${esc(st.t)}</span>` : '<span class="muted">—</span>'; } }]),
     { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'porsi', label: 'Porsi', num: true, v: r => total ? r.nilai / total * 100 : 0, fmt: v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%' }, { k: 'akhir', label: 'Terakhir', fmt: tgl, cls: 'nw' }];
   const klik = r => lihat(r.key);
   if (mode === 'sales') {
@@ -1196,6 +1222,18 @@ function detailPembanding({ rows, buat, metrik, isP, filterLalu, opsiSaring, nam
       { k: 'ket', label: 'Ket.' }],
     out);
 }
+// stok tersedia & stok minimum (detail produk Zahir, semua gudang) untuk barang di Top 15 — diambil sekali, disimpan selama halaman terbuka
+const STOK_MIN = new Map(); let STOK_MIN_P = null;
+const pctStok = s => s && s.minimum > 0 ? s.tersedia / s.minimum : null;
+function statusStok(s) { if (!s) return null; if (!(s.minimum > 0)) return { t: 'Min. belum diisi', c: '' }; return s.tersedia <= s.minimum ? { t: 'Di bawah minimum', c: 'habis' } : s.tersedia <= s.minimum * 1.2 ? { t: 'Hampir habis', c: 'tipis' } : { t: 'Aman', c: 'aman' }; }
+function muatStokMin(ids) {
+  const perlu = [...new Set(ids)].filter(id => /^[0-9a-f-]{36}$/i.test(String(id)) && !STOK_MIN.has(coKey() + '|' + id)).slice(0, 30);
+  if (!perlu.length || STOK_MIN_P) return;
+  const co = coKey();
+  STOK_MIN_P = api('/stok-min?ids=' + perlu.join(',')).then(j => { for (const id of perlu) STOK_MIN.set(co + '|' + id, (j.stok || {})[id] || null); if (co === coKey() && HAL && HAL.cq === 'lap:penjualan') gambarUlang(); })
+    .catch(() => { for (const id of perlu) STOK_MIN.set(co + '|' + id, null); }).finally(() => { STOK_MIN_P = null; });
+}
+const stokMin = id => STOK_MIN.get(coKey() + '|' + id);
 function pgPelanggan(all) { pgTopJual(all, 'pelanggan'); }
 function pgBarang(all) { pgTopJual(all, 'barang'); }
 

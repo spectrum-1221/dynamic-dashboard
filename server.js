@@ -689,6 +689,24 @@ app.get('/master/:jenis', async (req, res) => {
     kirimJson(req, res, { results: list });
   } catch (e) { balasGalat(res, e); }
 });
+// stok tersedia (semua gudang) & stok minimum per produk untuk peringatan di Top Barang; disimpan 10 menit
+const STOK_MIN_S = new Map();
+app.get('/stok-min', async (req, res) => {
+  const a = await requireAuth(req, res); if (!a) return;
+  let izin; try { izin = await izinDari(req, a.token); } catch (e) { return balasGalat(res, e); }
+  if (!AKSES.bolehLaporan(izin, 'penjualan')) return res.status(403).json({ error: 'Peran Anda tidak memiliki akses ke laporan ini' });
+  const ids = String(req.query.ids || '').split(',').filter(x => UUID.test(x)).slice(0, 30), stok = {};
+  try {
+    for (const id of ids) {   // berurutan: Zahir memutus permintaan paralel
+      const k = idOf(a.base, a.slug, a.company, id), ada = STOK_MIN_S.get(k);
+      if (ada && Date.now() - ada.at < 10 * 60 * 1000) { stok[id] = ada.v; continue; }
+      const r = await zfetch(a.url('/api/v2/products/' + id), a.headers), x = r.json?.data && !r.json.id ? r.json.data : r.json;
+      const v = r.status < 300 && x ? { tersedia: Number(x.quantity?.available ?? x.quantity?.on_hand) || 0, minimum: Number(x.minimum_stock) || 0, satuan: x.unit?.name || x.unit?.code || '' } : null;
+      stok[id] = v; if (v) { STOK_MIN_S.set(k, { at: Date.now(), v }); if (STOK_MIN_S.size > 5000) STOK_MIN_S.delete(STOK_MIN_S.keys().next().value); }
+    }
+    kirimJson(req, res, { stok });
+  } catch (e) { balasGalat(res, e); }
+});
 // stok tersedia per produk di satu gudang pada tanggal tertentu (seperti kolom stok di form Zahir):
 // /api/v2/products?warehouse[id]=..&date=.. mengisi quantity.available (satuan dasar produk)
 app.get('/stok', async (req, res) => {

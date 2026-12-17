@@ -727,3 +727,11 @@ html[data-tema=gelap] .ak-bar.ubah{background:#3A2C12}
 .ak-daftar label:hover{background:var(--hover)}
 .ak-daftar p{margin:2px 6px 6px}
 .ak-wrap{overflow:visible}
+
+/* ---- stok minimum ---- */
+.stokmin{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.stokmin li{display:grid;grid-template-columns:1fr auto 130px;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--soft)}
+.stokmin li span small{display:block;color:var(--muted);font-size:12px}
+.stokmin li i{font-style:normal;font-size:12px;font-weight:700;text-align:center;padding:3px 8px;border-radius:999px;background:var(--green-50);color:var(--green)}
+.stokmin li.habis i{background:var(--red-50);color:var(--red)}.stokmin li.tipis i{background:var(--amber-50);color:var(--amber)}
+.st.st-stok-habis{background:var(--red-50);color:var(--red)}.st.st-stok-tipis{background:var(--amber-50);color:var(--amber)}.st.st-stok-aman{background:var(--green-50);color:var(--green)}.st.st-stok-na{background:var(--track);color:var(--muted)}
