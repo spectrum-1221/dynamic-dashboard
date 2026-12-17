@@ -13,6 +13,7 @@ function aturAksiSample() {
   $('#kpis').classList.toggle('hide', diSample); $('#charts').classList.toggle('hide', diSample);
 }
 $$('[data-sample]').forEach(b => b.onclick = () => bukaSample(b.dataset.sample));
+aturAksiSample();   // halaman dibuka langsung di menu Sample: rute() berjalan sebelum berkas ini dimuat
 
 const smSimpanan = { get: k => L.get('sm.' + k + '.' + coKey()) || '', set: (k, v) => L.set('sm.' + k + '.' + coKey(), v || '') };
 const opsi = (list, pilih, kosong) => (kosong != null ? `<option value="">${esc(kosong)}</option>` : '') + list.map(x => `<option value="${esc(x.id)}"${x.id === pilih ? ' selected' : ''}>${esc(x.code && x.code !== x.name ? x.code + ' · ' + x.name : x.name)}</option>`).join('');

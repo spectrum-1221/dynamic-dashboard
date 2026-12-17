@@ -505,14 +505,18 @@ app.get('/laporan/:jenis', async (req, res) => {
     }
     if (jenis === 'sample') {
       // tiga sumber: penyesuaian (Sample In & Sample Out lama), pindah gudang (Sample Out), pemakaian. Sumber tambahan yang gagal tidak menggagalkan semuanya.
-      let mentah = [], belum = new Set(), info = null; const peringatan = [];
+      let mentah = [], belum = new Set(), info = null; const peringatan = [], gagal = [];
       for (const [sub, tag] of [['sample', 'adj'], ['sampleTf', 'tf'], ['samplePakai', 'pakai']]) {
         try {
           const h = await ambilSaring(a, sub, d1, d2, { segar, cepat });
           mentah.push(...h.mentah.map(d => ({ ...d, _sumber: tag })));
           if (h.rinci) { h.rinci.belum.forEach(n => belum.add(n)); info = info ? { ...info, terambil: (info.terambil || 0) + (h.rinci.info.terambil || 0), kurang: (info.kurang || 0) + (h.rinci.info.kurang || 0) } : h.rinci.info; }
-        } catch (e) { if (tag === 'adj') throw e; peringatan.push(e.message); console.warn('[sample] ' + sub + ':', e.message); }
+        } catch (e) {
+          // akun Zahir bisa tidak punya izin melihat salah satu jenis dokumen: lanjutkan dengan jenis lain, beri tahu pengguna
+          gagal.push(e); peringatan.push(`${NAMA_SUMBER_S[tag]}: ${e.message}`); console.warn('[sample] ' + sub + ':', e.message);
+        }
       }
+      if (gagal.length === 3) throw gagal[0];
       tDaftar = Date.now() - t0;
       let rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
       if (izin.hpp === false) rows = rows.map(r => ({ ...r, harga: null, nilai: null }));
@@ -644,6 +648,7 @@ const SIMPAN_SAMPLE = new Map();   // kunci idempoten → hasil, supaya klik gan
 const SUMBER_S = { adj: '/api/v2/inventory_adjustments', tf: '/api/v2/inventory_transfers', pakai: '/api/v2/inventory_consumptions' };
 // Sample Pemakaian dicatat sebagai penyesuaian qty negatif (Inventory Consumption gagal dibuat lewat API Zahir)
 const SUMBER_JENIS = { in: 'adj', out: 'tf', pakai: 'adj' };
+const NAMA_SUMBER_S = { adj: 'Penyesuaian Persediaan (Sample In & Sample Pemakaian)', tf: 'Pindah Gudang (Sample Out)', pakai: 'Inventory Consumption (Sample Pemakaian lama)' };
 const AWAL_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' };
 const DESK_SAMPLE_X = /^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i;
 function payloadSample(b, sumber = SUMBER_JENIS[b.jenis]) {

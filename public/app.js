@@ -179,6 +179,7 @@ function pakaiIzin() {
   document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
   for (const [id, j] of [['#btnCsv', 'csv'], ['#btnXlsx', 'excel'], ['#btnPdf', 'pdf'], ['#btnCetak', 'cetak'], ['#btnCsvDrill', 'csv']]) { const b = $(id); if (b) b.classList.toggle('hide', !!IZIN && !(IZIN.ekspor && (!Array.isArray(IZIN.eksporJenis) || IZIN.eksporJenis.includes(j)))); }
   document.body.classList.toggle('tanpa-hpp', !!IZIN && IZIN.hpp === false);
+  if (typeof aturAksiSample === 'function') aturAksiSample();   // kartu input sample bergantung pada izin
 }
 // izin berubah/dicabut: buang semua data tersimpan lalu bangun ulang tampilan
 // filter area: boleh lebih dari satu (seperti filter Excel). AREA_PILIH null = semua area
@@ -356,6 +357,7 @@ function satukan(bagian) {
   const urut = [...bagian].sort((a, b) => a.r.dari.localeCompare(b.r.dari)).map(x => x.j);
   const out = { ...urut[0], rows: urut.flatMap(j => j.rows || []) };
   if (urut.some(j => j.baris)) out.baris = urut.flatMap(j => j.baris || []);
+  const pr = [...new Set(urut.flatMap(j => j.peringatan || []))]; if (pr.length) out.peringatan = pr;
   return out;
 }
 // 'analitik' bukan laporan Zahir: gabungan penawaran (per dokumen) dan penjualan (per baris), diambil berurutan
@@ -857,7 +859,7 @@ async function tampil() {
   $('#charts').innerHTML = ''; $('#dBody').innerHTML = ''; $('#dHead').innerHTML = ''; $('#dFoot').innerHTML = ''; $('#dMore').textContent = '';
   // judul, keterangan & pilihan tampilan laporan menu sebelumnya jangan tertinggal selama data menu ini dimuat
   $('#dTitle').textContent = 'Laporan detail'; $('#dSub').innerHTML = ''; $('#dMode').classList.add('hide'); $('#dMode').innerHTML = '';
-  MEMUAT = true; SIDIK = ''; SEBAGIAN = false; DATA = null; banner('');
+  MEMUAT = true; SIDIK = ''; SEBAGIAN = false; DATA = null; PERINGATAN = ''; banner('');
   if (dariSimpan) { pasangData(h, simpanan.rows, { simpan: false }); $('#autoInfo').textContent = `Data tersimpan ${jamPendek(simpanan.at)} · memperbarui dari Zahir…`; }
   let digambar = 0;
   const kemajuan = (sementara, n, total, tahap) => {
@@ -875,7 +877,7 @@ async function tampil() {
   try {
     // tunggu auto refresh yang masih berjalan, supaya permintaan ke Zahir tidak paralel
     if (SEGAR && !CACHE.has(kunciData(h.cq))) await SEGAR; if (no !== NOMOR) return;
-    const j = await ambil(h.cq, kemajuan); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
+    const j = await ambil(h.cq, kemajuan); if (no !== NOMOR) return; const rows = (h.pilih ? j[h.pilih] : j.rows) || []; pasangPeringatan(j);
     SEBAGIAN = false; pasangData(h, rows); if (dariSimpan) $('#autoInfo').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID');
     // pembanding diambil setelah periode ini (berurutan, tidak paralel)
     const baru = await muatLalu(h); if (no !== NOMOR) return;
@@ -892,8 +894,11 @@ async function tampil() {
     banner(`Data tidak bisa diambil: ${esc(e.message)}.` + (h.cq.startsWith('lap:') ? ' Data diambil dari API laporan Zahir; buka Pengaturan → "Cek respons API" untuk melihat jawaban Zahir.' : ''));
   }
 }
+// peringatan dari server (mis. sebagian jenis dokumen tidak boleh dibaca akun Zahir ini); tetap tampil setelah pembaruan otomatis
+let PERINGATAN = '';
+const pasangPeringatan = j => { const p = j && Array.isArray(j.peringatan) ? j.peringatan : []; PERINGATAN = p.length ? 'Sebagian data tidak bisa diambil dari Zahir, sisanya tetap ditampilkan.<br>' + p.map(x => '• ' + esc(x)).join('<br>') + '<br>Minta admin Zahir memberi izin <b>lihat</b> dokumen tersebut pada peran akun Zahir Anda.' : ''; };
 function pasangData(h, rows, { simpan = true } = {}) {
-  DATA = rows; SIDIK = JSON.stringify(rows); banner('');
+  DATA = rows; SIDIK = JSON.stringify(rows); banner(PERINGATAN);
   if (simpan && !SEBAGIAN) LOKAL.set(kunciLokal(h), { rows, at: Date.now() });
   // pilihan filter dari data periode ini
   if (h.sales) isiPilihan($('#fSales'), pasangan(rows, salesKey, salesNama), 'Semua salesman');
@@ -943,9 +948,9 @@ async function segarkan() {
     if (penuh) WAKTU_PENUH.set(key, mulai);
     else { const k = h.pilih || 'rows'; j = { ...simpan, [k]: gabungBaris(simpan[k] || [], j[k] || [], r) }; }
     CACHE.set(key, Promise.resolve(j));
-    const rows = (h.pilih ? j[h.pilih] : j.rows) || [];
+    const rows = (h.pilih ? j[h.pilih] : j.rows) || []; pasangPeringatan(j);
     const tetapPosisi = fn => { const y = window.scrollY, w = $('.tbl-wrap.rpt'), top = w.scrollTop, kiri = w.scrollLeft; fn(); w.scrollTop = top; w.scrollLeft = kiri; window.scrollTo(0, y); };
-    if (JSON.stringify(rows) !== SIDIK) tetapPosisi(() => pasangData(h, rows)); else banner('');
+    if (JSON.stringify(rows) !== SIDIK) tetapPosisi(() => pasangData(h, rows)); else banner(PERINGATAN);
     const baru = await muatLalu(h); if (basi()) return;
     if (baru) tetapPosisi(gambarUlang);
     infoPeriode();
