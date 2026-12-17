@@ -79,11 +79,15 @@ Fitur ini **tidak aktif** sampai `ADMIN_EMAILS` diisi. Setelah aktif, semua peng
 |---|---|
 | `ADMIN_EMAILS` | Email akun Zahir yang menjadi Admin, pisahkan dengan koma |
 | `SESSION_SECRET` | Teks acak minimal 32 karakter. Wajib di Vercel |
-| `AKSES_JSON` | Daftar peran & pengguna **tanpa database**. Atur di Tim & Akses, klik **Salin pengaturan**, tempel ke variabel ini di Vercel, lalu Redeploy. Bila diisi, dipakai mengalahkan Redis. Di Vercel tanpa Redis dan tanpa variabel ini: belum ada pengguna terdaftar (hanya Admin yang bisa masuk) |
+| `REDIS_URL` | Disarankan: Redis (Vercel Marketplace "Redis" / Redis Cloud, `redis://` atau `rediss://`). Pengaturan Tim & Akses disimpan di sini sehingga **Simpan** langsung berlaku tanpa Redeploy |
+| `AKSES_JSON` | Daftar peran & pengguna **tanpa database**. Atur di Tim & Akses, klik **Salin pengaturan**, tempel ke variabel ini di Vercel, lalu Redeploy. Bila Redis tersedia, Redis yang dipakai dan `AKSES_JSON` menjadi isi awal sekaligus cadangan saat Redis tidak bisa dihubungi. Di Vercel tanpa Redis dan tanpa variabel ini: belum ada pengguna terdaftar (hanya Admin yang bisa masuk) |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Opsional: Redis (Vercel Marketplace, Upstash) agar tombol Simpan langsung berlaku tanpa Redeploy. Di luar Vercel tanpa keduanya: disimpan di `akses.json` |
 | `AKSES_LOGIN_HOSTS` | Disarankan: host Zahir yang dipercaya untuk identitas login, mis. host perusahaan Anda saja |
 | `AKSES_KEY` | Opsional: nama kunci Redis |
 | `RSA_PRIVATE_KEY_B64` | Di Vercel diperlukan agar kunci login sama di semua instance |
+| `ZAHIR_LAYANAN_EMAIL`, `ZAHIR_LAYANAN_PASSWORD` | Opsional (Secret): akun Zahir untuk menu Sample. Bila diisi (dan `ADMIN_EMAILS` aktif), form, stok, simpan, edit & riwayat Sample memakai akun ini, sehingga akun pengguna tidak perlu izin Penyesuaian Persediaan / Pindah Gudang di Zahir. Pencatat asli ditulis di keterangan dokumen |
+| `ZAHIR_LAYANAN_SLUG` | Disarankan bersama akun layanan: alamat database (slug) yang boleh memakai akun layanan |
+| `ZAHIR_LAYANAN_CLIENT` | Opsional: client API Zahir untuk akun layanan bila berbeda dari bawaan |
 
 Batasan:
 - Peran dashboard tidak mengubah hak akses akun di API Zahir.

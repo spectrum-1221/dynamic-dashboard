@@ -151,6 +151,7 @@ async function zfetch(url, headers = {}, method = 'GET', body) {
   } catch (e) { const err = new Error(explain(e, url)); err.network = true; throw err; }
   const text = await r.text();
   let json; try { json = JSON.parse(text); } catch { json = { raw: text.slice(0, 2000) }; }
+  if (r.status === 401 && typeof SES_LAYANAN !== 'undefined' && headers.Authorization) for (const [k, s] of SES_LAYANAN) if (headers.Authorization === 'Bearer ' + s.token) SES_LAYANAN.delete(k);   // token akun layanan kedaluwarsa
   try { const c = String(r.headers.get('client') || r.headers.get('x-client') || '').trim(); const a = headers.Authorization; if (c && a && /^Bearer\s/i.test(a)) { const l = LOGIN_OF.get(idOf(a.slice(7))); if (l && !l.client) l.client = c; } } catch {}
   return { status: r.status, json, headers: r.headers };
 }

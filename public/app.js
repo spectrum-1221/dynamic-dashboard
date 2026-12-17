@@ -693,8 +693,8 @@ const totalKol = (c, rows) => typeof c.total === 'function' ? c.total(rows) : (c
 // nilai dalam mata uang dokumen (penawaran: sesuai input, mis. USD); IDR / kosong = Rupiah
 const uang = (v, mu) => { mu = String(mu || '').toUpperCase(); return !mu || mu === 'IDR' || mu === 'RP' ? rp(v) : mu + ' ' + num(v).toLocaleString('id-ID', { maximumFractionDigits: 2 }); };
 // jumlah per mata uang, mis. "USD 1.300 + Rp 22.477.360" (mata uang berbeda tidak dijumlahkan)
-const totalUang = list => { const m = new Map(); for (const r of list) { const k = String(r.mata_uang || 'IDR').toUpperCase(); m.set(k, (m.get(k) || 0) + num(r.nilai)); } return m.size ? [...m].map(([k, v]) => uang(v, k)).join(' + ') : rp(0); };
-const kolNilai = { k: 'nilai', label: 'Nilai', num: true, fmt: (v, r) => uang(v, r.mata_uang), total: totalUang };
+const totalUang = list => { const m = new Map(); for (const r of list) { const k = String(r.mata_uang || 'IDR').toUpperCase(); m.set(k, (m.get(k) || 0) + num(r.nilai_asli ?? r.nilai)); } return m.size ? [...m].map(([k, v]) => uang(v, k)).join(' + ') : rp(0); };
+const kolNilai = { k: 'nilai', label: 'Nilai', num: true, fmt: (v, r) => uang(r.nilai_asli ?? v, r.mata_uang), total: totalUang };
 function rincian(judul, sub, cols, rows) {
   DRILL = { judul, cols, rows };
   $('#dlgTitle').textContent = judul; $('#dlgSub').innerHTML = sub || '';

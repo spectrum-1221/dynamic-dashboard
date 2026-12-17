@@ -133,8 +133,8 @@ function seragam(baris, peta) {
 function seragamDokumen(catatan, peta, { asli = false } = {}) {
   return catatan.flatMap(rec => {
     const baris = seragam(pecah(rec), peta), mu = String(rec?.currency?.code || rec?.currency?.symbol || '').trim().toUpperCase();
-    for (const b of baris) b.mata_uang = mu;
-    if (asli || !isi(rec?.subtotal) || !baris.length) return baris;
+    for (const b of baris) { b.mata_uang = mu; if (asli) b.nilai_asli = b.nilai; }   // nilai_asli = sesuai input (mis. USD), hanya untuk tampilan
+    if (!isi(rec?.subtotal) || !baris.length) return baris;
     const total = angka(rec.subtotal), jumlah = baris.reduce((s, b) => s + b.nilai, 0);
     let sisa = total;
     baris.forEach((b, i) => { b.nilai = i === baris.length - 1 ? sisa : jumlah ? b.nilai * total / jumlah : 0; sisa -= b.nilai; });
@@ -148,10 +148,10 @@ function perDokumen(rows) {
   for (const r of rows) {
     const k = r.nomor || (r.tanggal + '|' + r.nama_pelanggan); let d = m.get(k);
     if (!d) { d = { transaction_id: k, tanggal: r.tanggal, nomor: r.nomor, status: r.status, keterangan: r.keterangan, contact_id: r.customer_id || r.kode_pelanggan || r.nama_pelanggan, kode_pelanggan: r.kode_pelanggan, nama_pelanggan: r.nama_pelanggan,
-      salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area, nama_dept: r.nama_dept, qty: 0, jumlah_item: 0, nilai: 0, mata_uang: r.mata_uang || '' }; m.set(k, d); }
-    d.qty += r.qty; d.jumlah_item++; d.nilai += r.nilai;
+      salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area, nama_dept: r.nama_dept, qty: 0, jumlah_item: 0, nilai: 0, nilai_asli: 0, mata_uang: r.mata_uang || '' }; m.set(k, d); }
+    d.qty += r.qty; d.jumlah_item++; d.nilai += r.nilai; d.nilai_asli += r.nilai_asli ?? r.nilai;
     // barang di dalam penawaran (untuk top barang yang sering ditawarkan & rincian per dokumen)
-    if (r.kode_produk || r.nama_produk) (d.items || (d.items = [])).push({ product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, satuan: r.satuan, kelompok: r.kelompok, qty: r.qty, nilai: r.nilai, mata_uang: r.mata_uang || '' });
+    if (r.kode_produk || r.nama_produk) (d.items || (d.items = [])).push({ product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, satuan: r.satuan, kelompok: r.kelompok, qty: r.qty, nilai: r.nilai, nilai_asli: r.nilai_asli, mata_uang: r.mata_uang || '' });
   }
   return [...m.values()];
 }
@@ -160,7 +160,7 @@ function penawaranBaris(rows) {
   return rows.filter(r => r.kode_produk || r.nama_produk).map(r => ({ transaction_id: r.nomor, tanggal: r.tanggal, no_invoice: r.nomor, status: r.status,
     contact_id: r.customer_id || r.kode_pelanggan || r.nama_pelanggan, kode_pelanggan: r.kode_pelanggan, nama_pelanggan: r.nama_pelanggan,
     salesman_id: r.salesman_id || r.nama_salesman, nama_salesman: r.nama_salesman, project_id: r.nama_area, nama_area: r.nama_area,
-    product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, kelompok: r.kelompok, satuan: r.satuan, qty: r.qty, nilai: r.nilai, mata_uang: r.mata_uang || '' }));
+    product_id: r.product_id || r.kode_produk || r.nama_produk, kode_produk: r.kode_produk, nama_produk: r.nama_produk, kelompok: r.kelompok, satuan: r.satuan, qty: r.qty, nilai: r.nilai, nilai_asli: r.nilai_asli, mata_uang: r.mata_uang || '' }));
 }
 // pindah gudang: satu baris per dokumen × barang (gudang tujuan = tempat barang diminta)
 function perBaris(rows) {
