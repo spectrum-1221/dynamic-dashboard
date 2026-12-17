@@ -734,7 +734,7 @@ function payloadSample(b, sumber = SUMBER_JENIS[b.jenis]) {
   const p = { date: b.tanggal, description: awal + (tambahan ? ', ' + tambahan : ''), warehouse: gudang, line_items };
   const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
   if (departemen) p.department = departemen; if (proyek) p.project = proyek;
-  p.status = 'draft';   // masuk ke Zahir sebagai Draft, bukan "Awaiting Approval"
+  p.status = 'approved';   // langsung terposting (Disetujui) di Zahir; stok langsung berubah
   // baris yang sudah ada di Zahir (saat edit) membawa id-nya supaya diperbarui, bukan ditambah
   line_items.forEach((o, i) => { const lid = String(baris[i].id || ''); if (UUID.test(lid)) o.id = lid; });
   return p;
@@ -756,7 +756,7 @@ function payloadSampleLain(b, sumber, salah, id) {
   });
   const tambahan = String(b.deskripsi || '').trim().replace(DESK_SAMPLE_X, '').slice(0, 220);
   // Inventory Consumption berstatus draft tidak terbentuk di Zahir (POST membalas 400 "tidak dapat ditemukan"); form web Zahir memakai "submitted"
-  const p = { date: b.tanggal, description: AWAL_S[b.jenis] + (tambahan ? ', ' + tambahan : ''), line_items, status: sumber === 'pakai' ? 'submitted' : 'draft' };
+  const p = { date: b.tanggal, description: AWAL_S[b.jenis] + (tambahan ? ', ' + tambahan : ''), line_items, status: sumber === 'pakai' ? 'submitted' : 'approved' };   // pindah gudang langsung terposting
   if (tf) Object.assign(p, { origin_warehouse: gudang, destination_warehouse: ke }); else p.warehouse = gudang;
   const nomor = String(b.nomor || '').trim().slice(0, 50); if (nomor) p.number = nomor;
   if (departemen) p.department = departemen; if (proyek) p.project = proyek;
@@ -800,7 +800,7 @@ app.put('/sample/:id', async (req, res) => {
     const payload = payloadSample(b, sumber);
     if (izin.salesman && !(b.proyek && izin.salesman.map(String).includes(String(b.proyek)))) return res.status(403).json({ error: 'Proyek (salesman) harus proyek Anda sendiri' });
     if (a.layanan) { const m = /dicatat oleh\s+(\S+)\s*$/i.exec(String(lama.description || '')); payload.description = tandaiPencatat(payload.description, m ? m[1] : izin.email); }
-    if (sumber === 'pakai') delete payload.status;   // ubah isi saja, status dokumen tetap
+    delete payload.status;   // ubah isi saja, status dokumen di Zahir tetap
     payload.reason = String(b.alasan || '').trim().slice(0, 200) || 'Koreksi';   // Zahir mewajibkan alasan saat dokumen diubah
     const url = a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(lama.id));
     let r = await zfetch(url, a.headers, 'PUT', payload);
