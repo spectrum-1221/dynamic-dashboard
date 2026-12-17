@@ -447,7 +447,13 @@ async function ambilSaring(a, jenis, d1, d2, { segar = false, cepat = false } = 
   if (L.saringDok) mentah = mentah.filter(L.saringDok);
   // daftar dokumen Zahir bisa memuat line_items yang tidak sama dengan detailnya (mis. dobel untuk dokumen Disetujui):
   // untuk riwayat sample, baris barang selalu dari detail dokumen
-  if (L.rincianSelalu) mentah = mentah.map(({ line_items, ...r }) => r);
+  if (L.rincianSelalu) {
+    mentah = mentah.map(({ line_items, ...r }) => r);
+    // dokumen yang sudah diubah bisa muncul dua kali di daftar Zahir (versi lama & baru): satu nomor = satu dokumen, ambil yang terakhir diubah
+    const waktu = r => String(r.updated?.time || r.updated_at || r.created?.time || ''), m = new Map(), ganda = [];
+    for (const r of mentah) { const k = String(r.number || r.id || ''); const ada = m.get(k); if (ada) ganda.push(`${k} (${ada.id === r.id ? 'id sama' : 'id beda'})`); if (!ada || waktu(r) >= waktu(ada)) m.set(k, r); }
+    if (ganda.length) { console.warn(`[sample] ${jenis}: dokumen ganda di daftar Zahir:`, ganda.slice(0, 10).join(', ')); mentah = [...m.values()]; }
+  }
   if (L.rincianPerDokumen) {
     rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(L.ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, luar: SIMPAN_RINCI, paralel: PARALEL_RINCI, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
     mentah = rinci.catatan;
