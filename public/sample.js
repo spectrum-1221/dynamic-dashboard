@@ -10,6 +10,7 @@ let SM = { jenis: 'in', master: null, masterKey: '', baris: [], kunci: '', deskO
 function aturAksiSample() {
   const diSample = !!HAL && HAL.cq === 'lap:sample';
   $('#aksiSample').classList.toggle('hide', !(diSample && IZIN && IZIN.sample));
+  if (diSample && IZIN && (IZIN.sample || IZIN.sampleEdit)) siapkanMaster();
   $('#kpis').classList.toggle('hide', diSample); $('#charts').classList.toggle('hide', diSample);
 }
 $$('[data-sample]').forEach(b => b.onclick = () => bukaSample(b.dataset.sample));
@@ -20,28 +21,56 @@ const opsi = (list, pilih, kosong) => (kosong != null ? `<option value="">${esc(
 const pilihAda = (list, ...calon) => calon.find(c => c && list.some(x => x.id === c)) || '';
 
 // data master diambil satu per satu (Zahir memutus permintaan paralel) dan disimpan selama halaman terbuka
+// Data form (gudang, departemen, proyek, akun, produk, nilai bawaan) diambil dalam SATU permintaan, lalu disimpan:
+// di memori (30 menit) dan di browser (IndexedDB, 24 jam) — form langsung terisi saat dibuka lagi, diperbarui diam-diam di belakang.
+const kunciMaster = () => ['master', coKey(), st.me?.email || st.me?.username || st.me?.name || '', JSON.stringify(IZIN || {})].join('|');
+const UMUR_MASTER_MEM = 30 * 60 * 1000, UMUR_MASTER_LOKAL = 24 * 3600 * 1000, SEGAR_MASTER = 2 * 60 * 1000;
+let MASTER_P = null;   // pengambilan yang sedang berjalan (dipakai bersama, tidak dobel)
+function ambilMasterBaru() {
+  if (MASTER_P) return MASTER_P;
+  const kunci = kunciMaster();
+  MASTER_P = api('/master/semua').then(m => {
+    m.produk = (m.produk || []).sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name), 'id', { numeric: true }));
+    for (const k of ['gudang', 'dept', 'proyek', 'akun']) m[k] = m[k] || []; m.bawaan = m.bawaan || {};
+    if (kunci === kunciMaster()) { SM.master = m; SM.masterKey = kunci; SM.masterAt = Date.now(); LOKAL.set(kunci, { m, at: Date.now() }); }
+    return m;
+  }).finally(() => { MASTER_P = null; });
+  return MASTER_P;
+}
 async function muatMaster() {
-  if (SM.master && SM.masterKey === coKey() && Date.now() - (SM.masterAt || 0) < 60000) return SM.master;
-  const m = {};
-  for (const [k, ep] of [['gudang', 'gudang'], ['dept', 'departemen'], ['proyek', 'proyek'], ['akun', 'akun'], ['produk', 'produk']]) {
-    $('#smSub').textContent = 'Mengambil data ' + ep + ' dari Zahir…';
-    m[k] = (await api('/master/' + ep)).results || [];
+  const kunci = kunciMaster();
+  if (SM.master && SM.masterKey === kunci && Date.now() - (SM.masterAt || 0) < UMUR_MASTER_MEM) {
+    if (Date.now() - SM.masterAt > SEGAR_MASTER) ambilMasterBaru().catch(() => {});   // diperbarui di belakang
+    return SM.master;
   }
-  try { $('#smSub').textContent = 'Mengambil nilai bawaan…'; m.bawaan = await api('/master/bawaan'); } catch { m.bawaan = {}; }
-  m.produk.sort((a, b) => String(a.code || a.name).localeCompare(String(b.code || b.name), 'id', { numeric: true }));
-  SM.master = m; SM.masterKey = coKey(); SM.masterAt = Date.now(); return m;
+  const simpan = await LOKAL.get(kunci);
+  if (simpan && simpan.m && Date.now() - simpan.at < UMUR_MASTER_LOKAL) {
+    SM.master = simpan.m; SM.masterKey = kunci; SM.masterAt = simpan.at;
+    if (Date.now() - simpan.at > SEGAR_MASTER) ambilMasterBaru().catch(() => {});
+    return SM.master;
+  }
+  $('#smSub').textContent = 'Mengambil data form dari Zahir (gudang, produk, akun)…';
+  return ambilMasterBaru();
+}
+// dimuat lebih dulu saat menu Sample terbuka, setelah riwayat selesai (permintaan ke Zahir tidak paralel)
+async function siapkanMaster() {
+  for (let i = 0; i < 120 && typeof MEMUAT !== 'undefined' && MEMUAT; i++) await new Promise(r => setTimeout(r, 500));
+  if (IZIN && (IZIN.sample || IZIN.sampleEdit) && HAL && HAL.cq === 'lap:sample') muatMaster().catch(() => {});
 }
 
 // dok = dokumen dari GET /sample/:id untuk MENGUBAH transaksi; tanpa dok = transaksi baru
 // ---- stok tersedia di gudang (asal) yang dipilih, per tanggal dokumen ----
 const satuanKonv = b => { const u = b.produk && b.produk.units.find(x => x.id === b.satuan); return u ? num(u.konversi) || 1 : 1; };
 const stokProduk = id => SM.stok && SM.stok.peta ? SM.stok.peta[id] : undefined;
+const STOK_SIMPAN = new Map();   // stok per gudang+tanggal, disimpan 1 menit supaya buka-tutup form tidak mengambil ulang
 async function muatStok() {
-  const g = $('#smGudang').value, t = $('#smTanggal').value, kunci = g + '|' + t;
+  const g = $('#smGudang').value, t = $('#smTanggal').value, kunci = coKey() + '|' + g + '|' + t;
   if (!g) { SM.stok = null; return segarkanStok(); }
   if (SM.stok && SM.stok.kunci === kunci) return;
+  const ada = STOK_SIMPAN.get(kunci);
+  if (ada && Date.now() - ada.at < 60000) { SM.stok = { kunci, peta: ada.peta, memuat: false }; return segarkanStok(); }
   const s = SM.stok = { kunci, peta: null, memuat: true }; segarkanStok();
-  try { s.peta = (await api('/stok?gudang=' + encodeURIComponent(g) + '&tanggal=' + encodeURIComponent(t))).stok || {}; }
+  try { s.peta = (await api('/stok?gudang=' + encodeURIComponent(g) + '&tanggal=' + encodeURIComponent(t))).stok || {}; STOK_SIMPAN.set(kunci, { peta: s.peta, at: Date.now() }); }
   catch (e) { s.galat = e.message; }
   finally { s.memuat = false; if (SM.stok === s) segarkanStok(); }
 }
@@ -325,9 +354,9 @@ $('#scDaftar').addEventListener('mousedown', e => { const li = e.target.closest(
 $('#scSegar').onclick = async () => {
   const j = CARI.jenis; if (!j) return; const b = $('#scSegar'), ri = CARI.ri; b.disabled = true; b.classList.add('putar');
   try {
-    let daftar = (await api('/master/' + JENIS_CARI[j].ep)).results || [];
+    let daftar = (await api('/master/' + JENIS_CARI[j].ep + '?segar=1')).results || [];
     if (j === 'produk') daftar = daftar.sort((a, c) => String(a.code || a.name).localeCompare(String(c.code || c.name), 'id', { numeric: true }));
-    SM.master[j] = daftar;
+    SM.master[j] = daftar; LOKAL.set(kunciMaster(), { m: SM.master, at: Date.now() });
     if (j === 'akun' || j === 'produk') {
       gambarBaris();
       const tr = $(`#smBaris tr[data-i="${ri}"]`);

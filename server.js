@@ -602,6 +602,49 @@ const ringkasMaster = (jenis, x) => {
   }
   return o;
 };
+// data master mentah (sudah diringkas) per akun Zahir + database, disimpan 10 menit; segar=1 mengambil ulang
+const MASTER_SIMPAN = new Map(), UMUR_MASTER = 10 * 60 * 1000;
+async function masterMentah(a, jenis, segar = false) {
+  const ep = MASTER[jenis], k = idOf(a.token, a.base, a.slug, a.company, jenis), ada = MASTER_SIMPAN.get(k);
+  if (ada && !segar && Date.now() - ada.at < UMUR_MASTER) return ada.list;
+  const per = 500, mentah = [], lihat = new Set();
+  for (let page = 1; page <= 40; page++) {
+    const r = await zfetch(a.url(ep, new URLSearchParams({ per_page: per, page }).toString()), a.headers);
+    if (r.status >= 300) { if (page > 1) break; throw Object.assign(new Error(`${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}`), { status: r.status === 404 ? 404 : 502 }); }
+    const rows = LAP.listOf(r.json); let baru = 0;
+    for (const x of rows) if (x && x.id && !lihat.has(x.id)) { lihat.add(x.id); mentah.push(x); baru++; }
+    const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
+    if (!baru || (tp ? page >= tp : rows.length < per)) break;   // halaman terakhir (ikuti total_pages: Zahir bisa membatasi per_page), atau API mengabaikan page
+  }
+  let list = mentah.map(x => ringkasMaster(jenis, x));
+  if (jenis === 'produk') list = list.filter(x => !x.jasa);
+  MASTER_SIMPAN.set(k, { at: Date.now(), list }); if (MASTER_SIMPAN.size > 300) MASTER_SIMPAN.delete(MASTER_SIMPAN.keys().next().value);
+  return list;
+}
+async function masterCari(a, jenis, q) {
+  const r = await zfetch(a.url(MASTER[jenis], new URLSearchParams({ per_page: 50, page: 1, search: q }).toString()), a.headers);
+  if (r.status >= 300) throw Object.assign(new Error(`${MASTER[jenis]}: ${pesanZ(r.json) || 'HTTP ' + r.status}`), { status: r.status === 404 ? 404 : 502 });
+  let list = LAP.listOf(r.json).filter(x => x && x.id).map(x => ringkasMaster(jenis, x));
+  const kk = q.toLowerCase(), cocok = list.filter(x => (x.code + ' ' + x.name).toLowerCase().includes(kk));   // bila Zahir mengabaikan search
+  if (cocok.length || jenis !== 'produk') list = cocok;
+  return jenis === 'produk' ? list.filter(x => !x.jasa) : list;
+}
+async function bawaanSample(a, segar) {
+  const k = idOf(a.token, a.base, a.slug, a.company, 'bawaan'), ada = MASTER_SIMPAN.get(k);
+  if (ada && !segar && Date.now() - ada.at < UMUR_MASTER) return ada.list;
+  const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers);
+  if (r.status >= 300) throw Object.assign(new Error(pesanZ(r.json) || 'HTTP ' + r.status), { status: r.status });
+  const isi = r.json?.data || r.json; MASTER_SIMPAN.set(k, { at: Date.now(), list: isi }); return isi;
+}
+// batasan pengguna: kelompok produk & departemen tertentu saja; HPP disembunyikan bila tidak diizinkan; salesman hanya proyeknya sendiri
+function saringMaster(jenis, list, izin) {
+  if (jenis === 'produk' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.kelompok || '').toLowerCase())); }
+  if (jenis === 'produk' && izin.hpp === false) list = list.map(x => ({ ...x, hpp: 0 }));
+  if (jenis === 'departemen' && izin.departemen) { const d = new Set(izin.departemen.flatMap(x => [x.id, String(x.name || '').toLowerCase()])); list = list.filter(x => d.has(x.id) || d.has(String(x.name || '').toLowerCase())); }
+  if (jenis === 'kelompok' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.name || '').toLowerCase())); }
+  if (jenis === 'proyek' && izin.salesman) { const boleh = new Set(izin.salesman.map(String)); list = list.filter(x => boleh.has(String(x.id)) || boleh.has(String(x.name))); }
+  return list;
+}
 app.get('/master/:jenis', async (req, res) => {
   let ok;
   if (MASTER_FILTER.has(req.params.jenis) && req.query.untuk === 'filter') {
@@ -619,30 +662,19 @@ app.get('/master/:jenis', async (req, res) => {
       if (r.status >= 300 || !x) return res.status(502).json({ error: 'HPP: ' + (pesanZ(r.json) || 'HTTP ' + r.status) });
       return res.json({ id, hpp: [x.unit_cogs, x.unit_cost].map(Number).find(v => Number.isFinite(v) && v > 0) || 0 });
     }
-    if (jenis === 'bawaan') { const r = await zfetch(a.url('/api/v2/defaults/inventory_adjustments'), a.headers); return res.status(r.status < 300 ? 200 : r.status).json(r.status < 300 ? (r.json?.data || r.json) : { error: pesanZ(r.json) || 'HTTP ' + r.status }); }
-    const ep = MASTER[jenis]; if (!ep) return res.status(404).json({ error: 'Data master tidak dikenal' });
-    const q = String(req.query.q || '').trim().slice(0, 60);
-    // tanpa kata cari: SEMUA halaman diambil (berurutan) supaya daftar bisa langsung dipilih di form; dengan kata cari cukup satu halaman
-    const per = q ? 50 : 500, mentah = [], lihat = new Set();
-    for (let page = 1; page <= (q ? 1 : 40); page++) {
-      const r = await zfetch(a.url(ep, new URLSearchParams({ per_page: per, page, ...(q ? { search: q } : {}) }).toString()), a.headers);
-      if (r.status >= 300) { if (page > 1) break; return res.status(r.status === 404 ? 404 : 502).json({ error: `${ep}: ${pesanZ(r.json) || 'HTTP ' + r.status}` }); }
-      const rows = LAP.listOf(r.json); let baru = 0;
-      for (const x of rows) if (x && x.id && !lihat.has(x.id)) { lihat.add(x.id); mentah.push(x); baru++; }
-      const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
-      if (!baru || (tp ? page >= tp : rows.length < per)) break;   // halaman terakhir (ikuti total_pages: Zahir bisa membatasi per_page), atau API mengabaikan page
+    const segar = req.query.segar === '1';
+    if (jenis === 'bawaan') { try { return res.json(await bawaanSample(a, segar)); } catch (e) { return res.status(e.status || 502).json({ error: e.message }); } }
+    // semua data form Sample dalam SATU permintaan (diambil berurutan di server, masing-masing disimpan 10 menit)
+    if (jenis === 'semua') {
+      const out = {};
+      for (const [k, jn] of [['gudang', 'gudang'], ['dept', 'departemen'], ['proyek', 'proyek'], ['akun', 'akun'], ['produk', 'produk']]) out[k] = saringMaster(jn, await masterMentah(a, jn, segar), izin);
+      try { out.bawaan = await bawaanSample(a, segar); } catch { out.bawaan = {}; }
+      return kirimJson(req, res, out);
     }
-    let list = mentah.map(x => ringkasMaster(jenis, x));
-    // bila Zahir mengabaikan parameter search, saring di sini
-    if (q) { const k = q.toLowerCase(); const cocok = list.filter(x => (x.code + ' ' + x.name).toLowerCase().includes(k)); if (cocok.length || jenis !== 'produk') list = cocok; }
-    if (jenis === 'produk') list = list.filter(x => !x.jasa);
-    // batasan pengguna: kelompok produk & departemen tertentu saja; HPP disembunyikan bila tidak diizinkan
-    if (jenis === 'produk' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.kelompok || '').toLowerCase())); }
-    if (jenis === 'produk' && izin.hpp === false) list = list.map(x => ({ ...x, hpp: 0 }));
-    if (jenis === 'departemen' && izin.departemen) { const d = new Set(izin.departemen.flatMap(x => [x.id, String(x.name || '').toLowerCase()])); list = list.filter(x => d.has(x.id) || d.has(String(x.name || '').toLowerCase())); }
-    if (jenis === 'kelompok' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.name || '').toLowerCase())); }
-    // salesman hanya boleh memilih proyeknya sendiri
-    if (jenis === 'proyek' && izin.salesman) { const boleh = new Set(izin.salesman.map(String)); list = list.filter(x => boleh.has(String(x.id)) || boleh.has(String(x.name))); }
+    if (!MASTER[jenis]) return res.status(404).json({ error: 'Data master tidak dikenal' });
+    const q = String(req.query.q || '').trim().slice(0, 60);
+    let list = q ? await masterCari(a, jenis, q) : await masterMentah(a, jenis, segar);
+    list = saringMaster(jenis, list, izin);
     kirimJson(req, res, { results: list });
   } catch (e) { balasGalat(res, e); }
 });
