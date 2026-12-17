@@ -15,10 +15,10 @@ const LAPORAN = {
   // cadangan sumber daftar pemasok bila /api/v2/contacts tidak terbaca; tidak bisa diminta langsung
   pembelianFaktur: { ep: '/api/v2/reports/purchases_invoice_detail', query: { label_currency: 'Base Currency', display_currency: 'amount' }, period: ['daily', 'this-month', null] },
   // riwayat Sample In / Sample Out yang dibuat dari dashboard: dokumen Inventory Adjustment berdeskripsi "Sample In…" / "Sample Out…"
-  sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },
+  sample: { ep: '/api/v2/inventory_adjustments', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, rincianSelalu: true, saringDok: r => DESK_SAMPLE.test(String(r?.description || '')) },
   // sejak Sample Out = Pindah Gudang dan ada Sample Pemakaian (Inventory Consumption); dibaca bersama "sample", tidak bisa diminta langsung
-  sampleTf: { ep: '/api/v2/inventory_transfers', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => /^\s*sample\s*out\b/i.test(String(r?.description || '')) },
-  samplePakai: { ep: '/api/v2/inventory_consumptions', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, saringDok: r => /^\s*sample\s*pemakaian\b/i.test(String(r?.description || '')) },
+  sampleTf: { ep: '/api/v2/inventory_transfers', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, rincianSelalu: true, saringDok: r => /^\s*sample\s*out\b/i.test(String(r?.description || '')) },
+  samplePakai: { ep: '/api/v2/inventory_consumptions', query: {}, period: [null], saringUlang: true, rincianPerDokumen: true, rincianSelalu: true, saringDok: r => /^\s*sample\s*pemakaian\b/i.test(String(r?.description || '')) },
 };
 // deskripsi dokumen buatan form Sample selalu diawali "Sample In", "Sample Out" atau "Sample Pemakaian" (lihat server.js /sample)
 const DESK_SAMPLE = /^\s*sample\s*(in|out|pemakaian)\b/i;
@@ -186,7 +186,7 @@ function saringPeriode(bagian) {
 const adaRincian = r => Array.isArray(r?.line_items) && r.line_items.some(x => x && x.quantity != null);
 // hanya kolom yang dipakai yang disimpan; master barang pada respons detail sangat besar
 const gdR = g => g && { id: g.id, name: g.name };
-const ringkasItem = x => ({ quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, unit_cost: x.unit_cost, cost: x.cost, warehouse: gdR(x.warehouse), origin_warehouse: gdR(x.origin_warehouse), destination_warehouse: gdR(x.destination_warehouse), discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
+const ringkasItem = x => ({ id: x.id, quantity: x.quantity, unit: x.unit && { name: x.unit.name }, unit_price: x.unit_price, unit_cost: x.unit_cost, cost: x.cost, warehouse: gdR(x.warehouse), origin_warehouse: gdR(x.origin_warehouse), destination_warehouse: gdR(x.destination_warehouse), discount: x.discount && { amount: x.discount.amount }, subtotal_after_discount: x.subtotal_after_discount,
   description: x.description, project: x.project && { id: x.project.id, name: x.project.name }, department: x.department && { id: x.department.id, name: x.department.name },
   product: x.product && { id: x.product.id, code: x.product.code, name: x.product.name, unit_cogs: x.product.unit_cogs, unit_cost: x.product.unit_cost, category: x.product.category && { name: x.product.category.name } } });
 // Rincian diambil PARALEL TERBATAS (bawaan 4 sekaligus). Bila Zahir menolak / memutus koneksi (429, 5xx, galat jaringan),
@@ -249,9 +249,10 @@ function sampleBaris(catatan) {
   const out = [];
   for (const d of catatan) {
     if (!d || !Array.isArray(d.line_items)) continue;
-    const sumber = d._sumber || 'adj';
+    const sumber = d._sumber || 'adj', lihat = new Set();
     d.line_items.forEach((x, i) => {
       if (!x) return;
+      if (x.id) { if (lihat.has(x.id)) return; lihat.add(x.id); }   // baris yang sama tidak dihitung dua kali
       const q = angka(x.quantity), qty = sumber === 'adj' ? q : -Math.abs(q);   // pindah gudang & pemakaian = barang keluar
       // pindah gudang tidak membawa harga pokok: pakai HPP produk bila Zahir menyertakannya di rincian
       const harga = angka(x.unit_cost ?? x.cost ?? x.unit_price) || (sumber !== 'adj' ? angka(x.product?.unit_cogs ?? x.product?.unit_cost) : 0), dept = x.department || d.department || {}, pr = x.project || d.project || {};

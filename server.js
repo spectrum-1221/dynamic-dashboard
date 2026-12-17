@@ -445,6 +445,9 @@ async function ambilSaring(a, jenis, d1, d2, { segar = false, cepat = false } = 
   const L = LAP.LAPORAN[jenis];
   let mentah = LAP.saringPeriode([{ dari: d1, sampai: d2, catatan: await lapHalaman(a, jenis, d1, d2, { segar }) }]), rinci = null;
   if (L.saringDok) mentah = mentah.filter(L.saringDok);
+  // daftar dokumen Zahir bisa memuat line_items yang tidak sama dengan detailnya (mis. dobel untuk dokumen Disetujui):
+  // untuk riwayat sample, baris barang selalu dari detail dokumen
+  if (L.rincianSelalu) mentah = mentah.map(({ line_items, ...r }) => r);
   if (L.rincianPerDokumen) {
     rinci = await LAP.lengkapiRincian(mentah, id => zfetch(a.url(L.ep + '/' + encodeURIComponent(id)), a.headers), { simpanan: RINCIAN, luar: SIMPAN_RINCI, paralel: PARALEL_RINCI, kunci: idOf(a.base, a.headers.slug, a.headers.company, a.url('')), batasMs: cepat ? 0 : 25000 });
     mentah = rinci.catatan;
