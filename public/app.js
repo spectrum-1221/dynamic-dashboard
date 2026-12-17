@@ -174,6 +174,7 @@ async function pakaiDatabase() {
 let IZIN = null, IZIN_AT = 0;
 const akunKini = () => st.me?.email || st.me?.username || st.me?.name || '';
 async function muatIzin() { const i = await api('/akses/saya'); IZIN_AT = Date.now(); const beda = !!IZIN && JSON.stringify(IZIN) !== JSON.stringify(i); IZIN = i; S.set('izin', { u: akunKini(), i }); pakaiIzin(); return beda; }
+document.querySelectorAll('.tn-menu a').forEach(el => { if (!el.title) el.title = el.textContent.trim(); });   // nama menu saat hanya ikon yang tampil
 function pakaiIzin() {
   $$('[data-nav]').forEach(a => { const n = a.dataset.nav; if (n === 'akses') a.classList.toggle('hide', !!IZIN && IZIN.aktif && !IZIN.admin); else if (n !== 'pengaturan' && n !== 'perusahaan') a.classList.toggle('hide', !!IZIN && !bolehMenu(n)); });
   document.body.classList.toggle('tanpa-ekspor', !IZIN || !IZIN.ekspor);
