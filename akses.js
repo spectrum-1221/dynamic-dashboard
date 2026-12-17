@@ -49,6 +49,7 @@ function rapikan(c, ketat = true) {
     else if (!o.menu.length) salah = `Peran ${o.nama}: pilih minimal satu menu`;
     if (salah) { if (ketat) throw galat(salah); continue; }
     if ((o.sample || o.sampleEdit) && !o.menu.includes('sample')) o.menu.push('sample');   // input/edit sample perlu menu Sample
+    if (o.akses) o.menu = [...MENU];   // peran pengelola akses melihat semua menu, termasuk menu yang ditambahkan kemudian
     idP.add(o.id); namaP.add(o.nama.toLowerCase()); peran.push(o);
   }
   if (ketat && !peran.length) throw galat('Minimal harus ada satu peran');

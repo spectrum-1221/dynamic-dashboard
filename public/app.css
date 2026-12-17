@@ -746,3 +746,6 @@ html[data-tema=gelap] .ak-bar.ubah{background:#3A2C12}
 @media (max-width:1480px){.tn-menu a{padding:0 8px}.tn-menu a svg{display:none}}
 /* layar kecil: ikon saja (nama menu muncul saat kursor diarahkan), menu aktif tetap bertulisan */
 @media (max-width:1240px){.tn-menu a svg{display:block}.tn-menu a span{display:none}.tn-menu a.on span{display:inline}.tn-menu a{padding:0 11px}}
+
+.ak-sub{margin:14px 0 6px;font-size:14px;color:var(--ink-2)}
+.ak-nama-t{font-weight:700;white-space:nowrap}

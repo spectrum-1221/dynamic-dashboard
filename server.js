@@ -478,7 +478,7 @@ async function daftarHarga(a, segar = false) {
     const pc = r.json?.page_context || r.json?.meta || {}, tp = Number(pc.total_pages || pc.last_page) || 0;
     if (!baru || (tp ? page >= tp : rows.length < per)) break;
   }
-  const list = mentah.filter(x => x.is_salable !== false).map(x => ({
+  const list = mentah.filter(x => x.is_salable !== false && x.is_active !== false).map(x => ({
     id: x.id, code: x.code_formatted || x.code || '', name: x.name || '', kelompok: x.category?.name || x.product_category?.name || '',
     satuan: x.unit?.name || x.unit?.code || '', harga: Number(x.unit_price) || 0, termasukPajak: !!x.is_unit_price_after_tax, hargaPajak: Number(x.unit_price_after_tax) || 0,
     aktif: x.is_active !== false, jasa: !!x.is_service,
@@ -688,6 +688,7 @@ async function bawaanSample(a, segar) {
 }
 // batasan pengguna: kelompok produk & departemen tertentu saja; HPP disembunyikan bila tidak diizinkan; salesman hanya proyeknya sendiri
 function saringMaster(jenis, list, izin) {
+  if (jenis === 'gudang' || jenis === 'produk') list = list.filter(x => x.aktif !== false);   // gudang & barang nonaktif tidak dimunculkan
   if (jenis === 'produk' && izin.kelompok) { const k = new Set(izin.kelompok.map(x => x.toLowerCase())); list = list.filter(x => k.has(String(x.kelompok || '').toLowerCase())); }
   if (jenis === 'produk' && izin.hpp === false) list = list.map(x => ({ ...x, hpp: 0 }));
   if (jenis === 'departemen' && izin.departemen) { const d = new Set(izin.departemen.flatMap(x => [x.id, String(x.name || '').toLowerCase()])); list = list.filter(x => d.has(x.id) || d.has(String(x.name || '').toLowerCase())); }

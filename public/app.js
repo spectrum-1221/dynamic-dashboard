@@ -1242,16 +1242,16 @@ const MULTI_DETAIL = new Map();   // multiprice per produk dari detail (bila daf
 const rentang = (a, b, sat = '') => a == null && b == null ? '' : `${a ?? 0}${b ? ' – ' + b : '+'}${sat ? ' ' + sat : ''}`;
 const hargaMu = (v, mu) => uang(v, mu);
 function pgHarga(all) {
-  const mode = VIEW.harga || 'brg', tampilNonaktif = !!VIEW.hargaNonaktif;
-  const rows = all.filter(r => tampilNonaktif || r.aktif !== false), multi = r => r.multi || MULTI_DETAIL.get(r.id) || null;
+  const mode = VIEW.harga || 'brg';
+  const rows = all.filter(r => r.aktif !== false), multi = r => r.multi || MULTI_DETAIL.get(r.id) || null;
   const adaMulti = rows.filter(r => (multi(r) || []).length), belumTahu = rows.some(r => r.multi == null);
-  $('#kpis').innerHTML = kpi('Barang dijual', n0(rows.length), tampilNonaktif ? 'termasuk nonaktif' : 'barang aktif', '', { hero: true, ikon: 'kotak' })
+  $('#kpis').innerHTML = kpi('Barang dijual', n0(rows.length), 'barang aktif', '', { hero: true, ikon: 'kotak' })
     + kpi('Punya multiprice', belumTahu && !adaMulti.length ? '—' : n0(adaMulti.length), belumTahu ? 'klik barang untuk melihat multiprice-nya' : 'harga berbeda per satuan / kelompok pelanggan / jumlah', '', { ikon: 'persen', warna: '#E39B2C' })
     + kpi('Kelompok barang', n0(new Set(rows.map(r => r.kelompok).filter(Boolean)).size), '', '', { ikon: 'tumpuk', warna: '#2E9E5B' })
     + kpi('Tanpa harga jual', n0(rows.filter(r => !num(r.harga)).length), 'harga jual 0 di data produk', '', { ikon: 'dok', warna: '#E8503A' });
   $('#charts').innerHTML = '';
   const opsi = { opts: [['brg', 'Per barang'], ['multi', 'Per harga (multiprice)']], val: mode, fn: v => { VIEW.harga = v; pgHarga(all); } };
-  const subNon = `<label class="cek-kecil"><input type="checkbox" id="hrgNonaktif"${tampilNonaktif ? ' checked' : ''}> tampilkan barang nonaktif</label>`;
+  const subNon = '';
   if (mode === 'multi') {
     const out = rows.flatMap(r => (multi(r) || []).map((m, i) => ({ ...m, kode: r.code, nama: r.name, kelompok: r.kelompok, id: r.id, _grp: i === 0 })));
     laporan({ judul: 'Multiprice per barang', mode: opsi, rows: out, klik: x => rincianHarga(rows.find(r => r.id === x.id)),
@@ -1265,9 +1265,8 @@ function pgHarga(all) {
       cols: [{ k: 'code', label: 'Kode', cls: 'nw' }, { k: 'name', label: 'Nama barang' }, { k: 'kelompok', label: 'Kelompok' }, { k: 'satuan', label: 'Satuan' },
         { k: 'harga', label: 'Harga jual', num: true, fmt: rp }, { k: 'pajak', label: 'Termasuk pajak', v: r => r.termasukPajak ? 'Ya' : '' },
         { k: 'multi', label: 'Multiprice', num: true, v: r => multi(r) ? multi(r).length : '', fmt: v => v === '' ? '…' : v ? n0(v) + ' harga' : '—' },
-        { k: 'aktif', label: 'Status', v: r => r.aktif === false ? 'Nonaktif' : 'Aktif' }] });
+] });
   }
-  const cb = $('#hrgNonaktif'); if (cb) cb.onchange = () => { VIEW.hargaNonaktif = cb.checked; pgHarga(all); };
 }
 async function rincianHarga(r) {
   if (!r) return;

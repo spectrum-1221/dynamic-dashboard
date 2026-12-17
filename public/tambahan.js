@@ -189,10 +189,15 @@ function gambarAkses() {
     <div class="ak-bar${AK_UBAH ? ' ubah' : ''}" id="akBar"><span id="akStatus" class="muted small">${AK_UBAH ? 'Ada perubahan yang belum disimpan' : AK.mode === 'redis' ? 'Tersimpan di database' : ''}</span><button class="btn primary" type="button" data-simpan="1">${AK.mode === 'env' ? 'Salin pengaturan' : 'Simpan perubahan'}</button></div>
     <h3>Peran &amp; hak akses</h3>
     <p class="muted small">Centang menu dan izin untuk tiap peran. <b>Data</b> = <i>Semua</i> (semua salesman) atau <i>Proyek sendiri</i> (hanya data proyek/salesman yang dipasang pada pengguna). Email Admin server (${AK.admin.map(esc).join(', ')}) selalu punya akses penuh.</p>
-    <div class="tbl-wrap"><table class="tbl ak-acl"><thead><tr><th>Peran</th>${AK_MENU.map(([, t]) => `<th class="ak-c">${esc(t)}</th>`).join('')}<th>Data</th>${AK_IZIN.map(([, t]) => `<th class="ak-c">${esc(t)}</th>`).join('')}<th class="ak-c">Pengguna</th><th></th></tr></thead><tbody>
+    <h4 class="ak-sub">Menu yang boleh dibuka</h4>
+    <div class="tbl-wrap"><table class="tbl ak-acl"><thead><tr><th>Peran</th>${AK_MENU.map(([, t]) => `<th class="ak-c">${esc(t)}</th>`).join('')}<th>Data</th></tr></thead><tbody>
     ${AK.peran.map((p, i) => `<tr><td><input data-p="${i}" data-k="nama" value="${esc(p.nama)}" maxlength="40" aria-label="Nama peran" class="ak-nama"></td>
       ${AK_MENU.map(([m, t]) => cek(i, 'menu:' + m, p.menu.includes(m), p.nama + ' — ' + t)).join('')}
-      <td><select data-p="${i}" data-k="cakupan" aria-label="Cakupan data"><option value="semua"${p.cakupan === 'semua' ? ' selected' : ''}>Semua</option><option value="sendiri"${p.cakupan === 'sendiri' ? ' selected' : ''}>Proyek sendiri</option></select></td>
+      <td><select data-p="${i}" data-k="cakupan" aria-label="Cakupan data"><option value="semua"${p.cakupan === 'semua' ? ' selected' : ''}>Semua</option><option value="sendiri"${p.cakupan === 'sendiri' ? ' selected' : ''}>Proyek sendiri</option></select></td></tr>`).join('')}
+    </tbody></table></div>
+    <h4 class="ak-sub">Izin</h4>
+    <div class="tbl-wrap"><table class="tbl ak-acl"><thead><tr><th>Peran</th>${AK_IZIN.map(([, t]) => `<th class="ak-c">${esc(t)}</th>`).join('')}<th class="ak-c">Pengguna</th><th></th></tr></thead><tbody>
+    ${AK.peran.map((p, i) => `<tr><td class="ak-nama-t">${esc(p.nama)}</td>
       ${AK_IZIN.map(([k, t]) => cek(i, k, nilaiIzin(p, k), p.nama + ' — ' + t)).join('')}
       <td class="ak-c">${n0(pakai(p.id))}</td><td><button class="btn small" type="button" data-hapus-p="${i}"${pakai(p.id) ? ' disabled title="Masih dipakai pengguna"' : ''}>Hapus</button></td></tr>`).join('')}
     </tbody></table></div><button class="btn small" type="button" data-tambah-p="1">+ Tambah peran</button>
@@ -219,7 +224,7 @@ function pasangAkses() {
     const t = e.target; if (!AK) return;
     if (t.dataset.p != null) {
       const p = AK.peran[+t.dataset.p], k = t.dataset.k; AK_UBAH = true;
-      if (k === 'nama') p.nama = t.value;
+      if (k === 'nama') { p.nama = t.value; const sel = $$('#aksesIsi .ak-nama-t')[+t.dataset.p]; if (sel) sel.textContent = t.value; }
       else if (k === 'cakupan') p.cakupan = t.value;
       else if (k.startsWith('menu:')) { const m = k.slice(5); p.menu = t.checked ? [...new Set([...p.menu, m])] : p.menu.filter(x => x !== m); if (m === 'sample' && !t.checked) { p.sample = false; p.sampleEdit = false; gambarAkses(); } }
       else if (k.startsWith('ex:')) { const j = k.slice(3); p.eksporJenis = t.checked ? [...new Set([...(p.eksporJenis || []), j])] : (p.eksporJenis || []).filter(x => x !== j); p.ekspor = p.eksporJenis.length > 0; }
