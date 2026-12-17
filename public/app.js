@@ -1295,6 +1295,7 @@ const gudangS = r => r.ke_gudang ? `${r.nama_gudang || '—'} → ${r.ke_gudang}
 const qtyHtml = v => { const n = num(v); return `<b class="qty-${n < 0 ? 'out' : 'in'}">${n > 0 ? '+' : n < 0 ? '−' : ''}${esc(qf(Math.abs(n)))}</b>`; };
 const deskTambahan = t => String(t || '').replace(/^\s*sample\s*(in|out|pemakaian)\b[\s,.:;-]*/i, '').replace(/\s*·\s*dicatat oleh\s+\S+\s*$/i, '') || '—';
 function pgSample(all) {
+  { const lihat = new Set(); all = all.filter(r => { const k = (r.nomor || r.transaction_id) + '|' + r.baris; if (lihat.has(k)) return false; lihat.add(k); return true; }); }   // satu dokumen × baris dihitung sekali
   $('#kpis').innerHTML = ''; $('#charts').innerHTML = '';
   const fj = VIEW.sampleJ || 'semua', rows = fj === 'semua' ? all : all.filter(r => r.jenis === fj);   // tanpa filter atas: semua transaksi 12 bulan terakhir
   const mode = VIEW.sample || 'dok';

@@ -557,6 +557,7 @@ app.get('/laporan/:jenis', async (req, res) => {
       if (gagal.length === 3) throw gagal[0];
       tDaftar = Date.now() - t0;
       let rows = AKSES.saringBaris(LAP.sampleBaris(mentah), izin);
+      { const lihat = new Set(), awal = rows.length; rows = rows.filter(r => { const k = (r.nomor || r.transaction_id) + '|' + r.baris; if (lihat.has(k)) return false; lihat.add(k); return true; }); if (rows.length < awal) console.warn(`[sample] ${awal - rows.length} baris ganda dibuang`); }
       if (izin.hpp === false) rows = rows.map(r => ({ ...r, harga: null, nilai: null }));
       for (const r of rows) if (belum.has(r.nomor)) r.qty_belum = true;
       return kirimJson(req, res, { waktu: { total: Date.now() - t0, daftar: tDaftar, rincian: tRincian }, rows, peta: {}, peringatan: peringatan.length ? peringatan : undefined, mentah: izin.salesman ? undefined : mentah.length, rincian: info && !izin.salesman ? info : undefined });
