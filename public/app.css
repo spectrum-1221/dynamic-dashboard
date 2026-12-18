@@ -749,3 +749,23 @@ html[data-tema=gelap] .ak-bar.ubah{background:#3A2C12}
 
 .ak-sub{margin:14px 0 6px;font-size:14px;color:var(--ink-2)}
 .ak-nama-t{font-weight:700;white-space:nowrap}
+
+/* Riwayat Sample */
+.tbl-wrap:has(#dTbl.sm-list){container-type:inline-size;min-width:0;max-width:100%}
+#dTbl.sm-list{table-layout:fixed;min-width:0;font-size:13px}
+#dTbl.sm-list :is(th,td){min-width:0;white-space:normal;overflow-wrap:anywhere;padding:9px 5px}
+#dTbl.sm-list .sm-st{box-sizing:border-box;max-width:100%;white-space:normal;height:auto;padding:4px 6px;line-height:1.3}
+#dTbl.sm-list th[data-k=qty]{width:5%}
+#dTbl.sm-list th[data-k=dibuat]{width:13%}
+#dTbl.sm-list th[data-k=aksi]{width:78px}
+.sm-tools{display:flex;flex-wrap:wrap;gap:5px}
+.sm-tools .btn{padding:0 7px;height:28px;width:68px;justify-content:center}
+.sm-tools .sm-delete{color:var(--red)}
+@container (max-width:1160px){
+  #dTbl.sm-list :is(thead,tbody,tfoot){display:block}
+  #dTbl.sm-list tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr));padding:8px;gap:8px;border-bottom:1px solid var(--line)}
+  #dTbl.sm-list :is(td,th){position:static;text-align:left;width:auto!important;border:none;padding:2px}
+  #dTbl.sm-list td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;color:var(--ink-2);font-size:11px;font-weight:600}
+  #dTbl.sm-list thead tr{display:flex;flex-wrap:wrap;background:var(--soft)}
+  #dTbl.sm-list tfoot td:empty{display:none}
+}

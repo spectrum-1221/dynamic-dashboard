@@ -15,7 +15,7 @@ const EKSPOR = ['csv', 'excel', 'pdf', 'cetak'];   // jenis ekspor yang bisa dii
 // menu yang boleh meminta tiap laporan
 const MENU_LAPORAN = { penawaran: ['penawaran', 'analitik'], penjualan: ['pelanggan', 'barang', 'analitik'], pindah: ['diminta'], pembelian: ['pembelian'], sample: ['sample'], harga: ['harga'] };
 const PERAN_BAWAAN = () => [
-  { id: 'admin', nama: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: true, sampleEdit: true, akses: true },
+  { id: 'admin', nama: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: true, sampleEdit: true, sampleDelete: true, akses: true },
   { id: 'manajer', nama: 'Manajer', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: false, sampleEdit: false, akses: false },
   { id: 'sales', nama: 'Salesman', menu: ['sample'], cakupan: 'sendiri', ekspor: true, eksporJenis: ['csv', 'excel'], hpp: false, sample: true, sampleEdit: true, akses: false },
 ];
@@ -38,7 +38,7 @@ function rapikan(c, ketat = true) {
   const peran = [], idP = new Set(), namaP = new Set();
   for (const p of sumberP) {
     const o = { id: teks(p && p.id, 30).toLowerCase(), nama: teks(p && p.nama, 40), menu: MENU.filter(m => Array.isArray(p && p.menu) && p.menu.includes(m)),
-      cakupan: CAKUPAN.includes(p && p.cakupan) ? p.cakupan : 'sendiri', ekspor: !!(p && p.ekspor), sample: !!(p && p.sample), sampleEdit: !!(p && p.sampleEdit), akses: !!(p && p.akses),
+      cakupan: CAKUPAN.includes(p && p.cakupan) ? p.cakupan : 'sendiri', ekspor: !!(p && p.ekspor), sample: !!(p && p.sample), sampleEdit: !!(p && p.sampleEdit), sampleDelete: p?.sampleDelete === true, akses: !!(p && p.akses),
       // data lama tanpa kolom ini: HPP tetap terlihat & semua jenis ekspor (perilaku sebelumnya)
       hpp: !(p && p.hpp === false), eksporJenis: Array.isArray(p && p.eksporJenis) ? EKSPOR.filter(x => p.eksporJenis.includes(x)) : (p && p.ekspor ? [...EKSPOR] : []) };
     o.ekspor = o.eksporJenis.length > 0;
@@ -48,7 +48,7 @@ function rapikan(c, ketat = true) {
     else if (idP.has(o.id) || namaP.has(o.nama.toLowerCase())) salah = 'Peran ganda: ' + o.nama;
     else if (!o.menu.length) salah = `Peran ${o.nama}: pilih minimal satu menu`;
     if (salah) { if (ketat) throw galat(salah); continue; }
-    if ((o.sample || o.sampleEdit) && !o.menu.includes('sample')) o.menu.push('sample');   // input/edit sample perlu menu Sample
+    if ((o.sample || o.sampleEdit || o.sampleDelete) && !o.menu.includes('sample')) o.menu.push('sample');   // input/edit sample perlu menu Sample
     if (o.akses) o.menu = [...MENU];   // peran pengelola akses melihat semua menu, termasuk menu yang ditambahkan kemudian
     idP.add(o.id); namaP.add(o.nama.toLowerCase()); peran.push(o);
   }
@@ -76,12 +76,12 @@ function rapikan(c, ketat = true) {
 // salesman: null = semua data; array = hanya baris yang salesman_id-nya (id ATAU nama proyek) ada di array
 function izinUntuk(konfig, email, admins = daftarAdmin()) {
   const e = normEmail(email); if (!e) return null;
-  if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: true, sampleEdit: true, salesman: null, departemen: null, kelompok: null };
+  if (admins.includes(e)) return { admin: true, email: e, peran: 'Admin', menu: [...MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...EKSPOR], hpp: true, sample: true, sampleEdit: true, sampleDelete: true, salesman: null, departemen: null, kelompok: null };
   const u = (konfig.pengguna || []).find(x => x.email === e); if (!u) return null;
   const p = (konfig.peran || PERAN_BAWAAN()).find(x => x.id === u.peran); if (!p || !p.menu || !p.menu.length) return null;
   const sendiri = p.cakupan !== 'semua'; if (sendiri && !u.proyek) return null;
   const jenis = Array.isArray(p.eksporJenis) ? p.eksporJenis : (p.ekspor ? [...EKSPOR] : []);
-  return { admin: !!p.akses, email: e, peran: p.nama, menu: [...p.menu], cakupan: sendiri ? 'sendiri' : 'semua', ekspor: jenis.length > 0, eksporJenis: jenis, hpp: p.hpp !== false, sample: !!p.sample, sampleEdit: !!p.sampleEdit,
+  return { admin: !!p.akses, email: e, peran: p.nama, menu: [...p.menu], cakupan: sendiri ? 'sendiri' : 'semua', ekspor: jenis.length > 0, eksporJenis: jenis, hpp: p.hpp !== false, sample: !!p.sample, sampleEdit: !!p.sampleEdit, sampleDelete: !!p.sampleDelete,
     salesman: sendiri ? [u.proyek, u.proyekNama].filter(Boolean) : null, proyek: u.proyek || '', proyekNama: u.proyekNama || '',
     departemen: u.departemen && u.departemen.length ? u.departemen : null, kelompok: u.kelompok && u.kelompok.length ? u.kelompok : null };
 }

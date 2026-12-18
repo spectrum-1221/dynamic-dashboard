@@ -126,7 +126,7 @@ function cetakPdf() {
 // Hak akses per peran (ACL): matriks peran × menu & izin, lalu tiap email diberi satu peran.
 let AK = null, AK_PROYEK = [], AK_UBAH = false;
 const AK_MENU = [['analitik', 'Analitik'], ['penawaran', 'Penawaran Harga'], ['pelanggan', 'Top Pelanggan'], ['barang', 'Top Barang'], ['diminta', 'Barang Diminta'], ['pembelian', 'Top Pembelian'], ['sample', 'Sample'], ['harga', 'Harga Jual']];
-const AK_IZIN = [['hpp', 'Lihat HPP'], ['ex:csv', 'Ekspor CSV'], ['ex:excel', 'Ekspor Excel'], ['ex:pdf', 'Ekspor PDF'], ['ex:cetak', 'Cetak'], ['sample', 'Input sample'], ['sampleEdit', 'Edit sample'], ['akses', 'Kelola akses']];
+const AK_IZIN = [['hpp', 'Lihat HPP'], ['ex:csv', 'Ekspor CSV'], ['ex:excel', 'Ekspor Excel'], ['ex:pdf', 'Ekspor PDF'], ['ex:cetak', 'Cetak'], ['sample', 'Input sample'], ['sampleEdit', 'Edit sample'], ['sampleDelete', 'Hapus sample'], ['akses', 'Kelola akses']];
 let AK_DEPT = [], AK_KEL = [];   // daftar departemen & kelompok produk dari Zahir untuk batasan per pengguna
 const nilaiIzin = (p, k) => k.startsWith('ex:') ? (p.eksporJenis || []).includes(k.slice(3)) : !!p[k];
 async function bukaAkses() {
@@ -226,9 +226,9 @@ function pasangAkses() {
       const p = AK.peran[+t.dataset.p], k = t.dataset.k; AK_UBAH = true;
       if (k === 'nama') { p.nama = t.value; const sel = $$('#aksesIsi .ak-nama-t')[+t.dataset.p]; if (sel) sel.textContent = t.value; }
       else if (k === 'cakupan') p.cakupan = t.value;
-      else if (k.startsWith('menu:')) { const m = k.slice(5); p.menu = t.checked ? [...new Set([...p.menu, m])] : p.menu.filter(x => x !== m); if (m === 'sample' && !t.checked) { p.sample = false; p.sampleEdit = false; gambarAkses(); } }
+      else if (k.startsWith('menu:')) { const m = k.slice(5); p.menu = t.checked ? [...new Set([...p.menu, m])] : p.menu.filter(x => x !== m); if (m === 'sample' && !t.checked) { p.sample = false; p.sampleEdit = false; p.sampleDelete = false; gambarAkses(); } }
       else if (k.startsWith('ex:')) { const j = k.slice(3); p.eksporJenis = t.checked ? [...new Set([...(p.eksporJenis || []), j])] : (p.eksporJenis || []).filter(x => x !== j); p.ekspor = p.eksporJenis.length > 0; }
-      else { p[k] = t.checked; if ((k === 'sample' || k === 'sampleEdit') && t.checked && !p.menu.includes('sample')) { p.menu.push('sample'); gambarAkses(); } }
+      else { p[k] = t.checked; if ((k === 'sample' || k === 'sampleEdit' || k === 'sampleDelete') && t.checked && !p.menu.includes('sample')) { p.menu.push('sample'); gambarAkses(); } }
       tandaUbah();
       if (e.type === 'change' && (k === 'nama' || k === 'cakupan')) gambarAkses();
       return;

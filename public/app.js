@@ -664,13 +664,14 @@ function barisLaporan() {
   return rows;
 }
 function gambarLaporan() {
+  $('#dTbl').classList.toggle('sm-list', HAL?.cq === 'lap:sample');
   const rows = barisLaporan(), cols = RPT.cols, MAX = 1500;
   $('#dHead').innerHTML = '<tr>' + cols.map(c => `<th class="${c.num ? 'num' : ''}${c.k === RPT.urut ? ' on' : ''}" data-k="${c.k}">${esc(c.label)}${c.k === RPT.urut ? (RPT.turun ? ' ↓' : ' ↑') : ''}</th>`).join('') + '</tr>';
   const sel = (c, r) => { const v = c.v ? c.v(r) : r[c.k]; return c.html ? c.html(r) : esc(c.fmt ? c.fmt(v, r) : v ?? ''); };
-  $('#dBody').innerHTML = rows.length ? rows.slice(0, MAX).map((r, i) => `<tr${RPT.klik ? ` class="click" data-i="${i}"` : ''}${r._grp ? ' data-grp="1"' : ''}>` + cols.map(c => `<td class="${c.num ? 'num' : ''}${c.cls ? ' ' + c.cls : ''}">${sel(c, r)}</td>`).join('') + '</tr>').join('')
+  $('#dBody').innerHTML = rows.length ? rows.slice(0, MAX).map((r, i) => `<tr${RPT.klik ? ` class="click" data-i="${i}"` : ''}${r._grp ? ' data-grp="1"' : ''}>` + cols.map(c => `<td data-label="${esc(c.label)}" class="${c.num ? 'num' : ''}${c.cls ? ' ' + c.cls : ''}">${sel(c, r)}</td>`).join('') + '</tr>').join('')
     : `<tr><td colspan="${cols.length}" class="muted">Tidak ada data.</td></tr>`;
   const tot = cols.some(c => c.total);
-  $('#dFoot').innerHTML = tot && rows.length ? '<tr>' + cols.map((c, i) => `<td class="${c.num ? 'num' : ''}">${i === 0 ? 'Total' : c.total ? esc(totalKol(c, rows)) : ''}</td>`).join('') + '</tr>' : '';
+  $('#dFoot').innerHTML = tot && rows.length ? '<tr>' + cols.map((c, i) => `<td data-label="${c.total ? esc(c.label) : ''}" class="${c.num ? 'num' : ''}">${i === 0 ? 'Total' : c.total ? esc(totalKol(c, rows)) : ''}</td>`).join('') + '</tr>' : '';
   $('#dMore').textContent = rows.length > MAX ? `Menampilkan ${n0(MAX)} dari ${n0(rows.length)} baris — unduh CSV untuk semuanya.` : `${n0(rows.length)} baris`;
   $$('#dHead th').forEach(th => th.onclick = () => { const k = th.dataset.k; if (RPT.urut === k) RPT.turun = !RPT.turun; else { RPT.urut = k; RPT.turun = !!cols.find(c => c.k === k).num; } gambarLaporan(); });
   if (RPT.klik) $$('#dBody tr.click').forEach(tr => tr.onclick = () => RPT.klik(rows[+tr.dataset.i]));
@@ -1370,7 +1371,14 @@ const JENIS_S = { in: 'Sample In', out: 'Sample Out', pakai: 'Sample Pemakaian' 
 // status dokumen Zahir → label Indonesia
 const STATUS_S = s => { const k = String(s || '').toLowerCase(); return !k ? '—' : /draft/.test(k) ? 'Draft' : /await|wait|pending|menunggu|submit/.test(k) ? 'Menunggu persetujuan' : /approv|setuju/.test(k) ? 'Disetujui' : /reject|tolak/.test(k) ? 'Ditolak' : /void|batal/.test(k) ? 'Batal' : s; };
 const badgeStatusS = s => { const t = STATUS_S(s); return `<span class="st sm-st ${t === 'Draft' ? 'st-draft' : t === 'Disetujui' ? 'st-approved' : t === 'Ditolak' || t === 'Batal' ? 'st-rejected' : t === '—' ? '' : 'st-tunggu'}">${esc(t)}</span>`; };
-const kolEditS = () => IZIN && IZIN.sampleEdit ? [{ k: 'aksi', label: '', v: () => '', html: r => `<button class="btn small sm-edit" type="button" data-sm-edit="${esc(r.transaction_id)}" data-sm-sumber="${esc(r.sumber || 'adj')}" title="Ubah transaksi ini">Edit</button>` }] : [];
+const kolEditS = () => IZIN?.sampleEdit || IZIN?.sampleDelete ? [{
+  k: 'aksi', label: 'Aksi', v: () => '', html: r => {
+    const id = esc(r.transaction_id), sumber = esc(r.sumber || 'adj');
+    const ubah = IZIN.sampleEdit ? `<button class="btn small sm-edit" type="button" data-sm-edit="${id}" data-sm-sumber="${sumber}">Edit</button>` : '';
+    const hapus = IZIN.sampleDelete ? `<button class="btn small sm-delete" type="button" data-sm-delete="${id}" data-sm-sumber="${sumber}" data-nomor="${esc(r.nomor || '')}" title="Hapus seluruh transaksi">Hapus</button>` : '';
+    return `<div class="sm-tools">${ubah}${hapus}</div>`;
+  }
+}] : [];
 const badgeS = j => `<span class="st sm-st st-${j === 'in' ? 'approved' : j === 'pakai' ? 'tunggu' : 'rejected'}">${JENIS_S[j] || j}</span>`;
 const gudangS = r => r.ke_gudang ? `${r.nama_gudang || '—'} → ${r.ke_gudang}` : r.nama_gudang || '';
 // menu Sample: kartu aksi Sample In / Sample Out + daftar transaksinya (tanpa kartu KPI & grafik)

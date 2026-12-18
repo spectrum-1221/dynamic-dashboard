@@ -164,7 +164,7 @@ const SIMPAN_AKSES = AKSES.buatPenyimpanan(DATA_DIR);
 const sesiDari = (req, token) => { const s = AKSES.bacaSesi(req.get('x-zahir-sesi'), token); return s && hostIdentitas(s.host) ? s : null; };
 // izin pengguna dari permintaan ini; manajemen akses mati → semua boleh. Gagal membaca penyimpanan → ditolak (kecuali Admin).
 async function izinDari(req, token) {
-  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...AKSES.EKSPOR], hpp: true, sample: true, sampleEdit: true, salesman: null, departemen: null, kelompok: null };
+  if (!AKSES.aktif()) return { aktif: false, admin: false, menu: [...AKSES.MENU], cakupan: 'semua', ekspor: true, eksporJenis: [...AKSES.EKSPOR], hpp: true, sample: true, sampleEdit: true, sampleDelete: true, salesman: null, departemen: null, kelompok: null };
   const s = sesiDari(req, token);
   if (!s) throw Object.assign(new Error('Sesi akses tidak berlaku — silakan login ulang'), { status: 401 });
   const admin = AKSES.daftarAdmin().includes(s.email);
@@ -346,7 +346,7 @@ app.get('/sesi', async (req, res) => { const a = await requireAuth(req, res); if
 const balasGalat = (res, e) => res.status(e.status || 500).json({ error: e.message });
 app.get('/akses/saya', async (req, res) => {
   const a = await requireAuth(req, res); if (!a) return;
-  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, eksporJenis: i.eksporJenis || [], hpp: i.hpp !== false, sample: !!i.sample, sampleEdit: !!i.sampleEdit, terbatas: !!i.salesman, proyekNama: i.proyekNama || '',
+  try { const i = await izinDari(req, a.token); res.json({ aktif: i.aktif, admin: i.admin, email: i.email || '', peran: i.peran || '', menu: i.menu, cakupan: i.cakupan, ekspor: i.ekspor, eksporJenis: i.eksporJenis || [], hpp: i.hpp !== false, sample: !!i.sample, sampleEdit: !!i.sampleEdit, sampleDelete: !!i.sampleDelete, terbatas: !!i.salesman, proyekNama: i.proyekNama || '',
     departemen: i.departemen ? i.departemen.map(d => d.name || d.id) : null, kelompok: i.kelompok || null }); }
   catch (e) { balasGalat(res, e); }
 });
@@ -630,8 +630,8 @@ app.get('/laporan/:jenis', async (req, res) => {
 async function wajibSample(req, res, perlu = 'input') {
   const a = await requireAuth(req, res); if (!a) return null;
   try {
-    const i = await izinDari(req, a.token), boleh = perlu === 'input' ? i.sample : perlu === 'edit' ? i.sampleEdit : (i.sample || i.sampleEdit || i.admin);   // admin: daftar proyek untuk halaman Tim & Akses
-    if (!boleh) throw Object.assign(new Error(perlu === 'edit' ? 'Peran Anda tidak memiliki izin mengubah sample' : 'Peran Anda tidak memiliki izin input sample'), { status: 403 });
+    const i = await izinDari(req, a.token), boleh = perlu === 'hapus' ? i.sampleDelete : perlu === 'input' ? i.sample : perlu === 'edit' ? i.sampleEdit : (i.sample || i.sampleEdit || i.admin);   // admin: daftar proyek untuk halaman Tim & Akses
+    if (!boleh) throw Object.assign(new Error(perlu === 'hapus' ? 'Peran Anda tidak memiliki izin menghapus sample' : perlu === 'edit' ? 'Peran Anda tidak memiliki izin mengubah sample' : 'Peran Anda tidak memiliki izin input sample'), { status: 403 });
     return { a: await konteksLayanan(a), izin: i };
   }
   catch (e) { balasGalat(res, e); return null; }
@@ -836,7 +836,7 @@ const DESK_SAMPLE_S = /^\s*sample\s*(in|out|pemakaian)\b/i;
 const statusDok = d => String(d?.status?.name || d?.status || '');
 async function ambilDokSample(a, izin, id, sumber = 'adj') {
   if (!UUID.test(String(id || ''))) throw Object.assign(new Error('Id dokumen tidak valid'), { status: 400 });
-  if (!SUMBER_S[sumber]) throw Object.assign(new Error('Jenis dokumen tidak dikenal'), { status: 400 });
+  if (!Object.hasOwn(SUMBER_S, sumber)) throw Object.assign(new Error('Jenis dokumen tidak dikenal'), { status: 400 });
   const r = await zfetch(a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(id)), a.headers);
   if (r.status >= 300) throw Object.assign(new Error(`Dokumen tidak bisa diambil dari Zahir (HTTP ${r.status}): ${pesanZ(r.json) || ''}`.trim()), { status: r.status === 404 ? 404 : 502 });
   const d = r.json?.data && !r.json.id ? r.json.data : r.json;
@@ -858,6 +858,29 @@ const ringkasDokSample = d => ({
 app.get('/sample/:id', async (req, res) => {
   const ok = await wajibSample(req, res, 'edit'); if (!ok) return;
   try { const d = ringkasDokSample(await ambilDokSample(ok.a, ok.izin, req.params.id, String(req.query.sumber || 'adj'))); if (ok.izin.hpp === false) d.baris.forEach(x => { x.harga = ''; }); res.json(d); } catch (e) { balasGalat(res, e); }
+});
+app.delete('/sample/:id', async (req, res) => {
+  const ok = await wajibSample(req, res, 'hapus'); if (!ok) return;
+  const { a, izin } = ok;
+  try {
+    const sumber = String(req.query.sumber || 'adj');
+    const d = await ambilDokSample(a, izin, req.params.id, sumber);
+    if (d.id !== req.params.id || String(d.number || '') !== req.body?.nomor)
+      return res.status(409).json({ error: 'Dokumen tidak cocok. Muat ulang daftar transaksi.' });
+    const kelompok = izin.kelompok?.map(x => x.toLowerCase());
+    const proyek = izin.salesman && izin.proyek;
+    const boleh = x => deptBoleh(izin, x.department?.id || d.department?.id) &&
+      (!proyek || (x.project?.id || d.project?.id) === proyek);
+    if (!boleh(d) || !d.line_items?.length || !d.line_items.every(x => boleh(x) &&
+        (!kelompok || kelompok.includes(String(x.product?.category?.name || x.product?.product_category?.name || '').toLowerCase()))))
+      return res.status(403).json({ error: 'Tidak dapat memastikan hak akses untuk seluruh isi dokumen.' });
+    const r = await zfetch(a.url(SUMBER_S[sumber] + '/' + encodeURIComponent(d.id)), a.headers, 'DELETE', { reason: 'Koreksi' });
+    if (r.status >= 300 || r.json?.error)
+      return res.status(r.status === 403 ? 403 : 502).json({ error: `Zahir menolak penghapusan (HTTP ${r.status}): ${pesanZ(r.json) || 'Periksa izin dan status dokumen.'}` });
+    for (const k of RINCIAN.keys()) if (k.endsWith('|' + d.id)) RINCIAN.delete(k);
+    console.log(`[sample] ${d.id} dihapus oleh ${izin.email || a.user || '-'}`);
+    res.json({ id: d.id });
+  } catch (e) { balasGalat(res, e); }
 });
 app.put('/sample/:id', async (req, res) => {
   const ok = await wajibSample(req, res, 'edit'); if (!ok) return; const { a, izin } = ok;

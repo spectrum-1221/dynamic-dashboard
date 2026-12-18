@@ -280,6 +280,33 @@ async function editSample(id, sumber = 'adj') {
   catch (e) { toast('Dokumen tidak bisa dibuka: ' + e.message); }
 }
 // tombol Edit di daftar transaksi (fase capture supaya klik baris tidak ikut membuka rincian)
+const sedangHapus = new Set();
+$('#dBody').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-sm-delete]');
+  if (!btn) return;
+  e.stopPropagation(); e.preventDefault();
+  const { smDelete: id, smSumber: sumber, nomor } = btn.dataset;
+  if (!IZIN?.sampleDelete || sedangHapus.has(id)) return;
+  if (!confirm(`Hapus seluruh transaksi Sample ${nomor || id} dari Zahir, termasuk semua baris barang? Stok dapat berubah dan tindakan ini tidak dapat dibatalkan dari dashboard.`)) return;
+  const key = kunciLokal(HAL);
+  sedangHapus.add(id); btn.disabled = true;
+  try {
+    const hasil = await api('/sample/' + encodeURIComponent(id) + '?sumber=' + encodeURIComponent(sumber), {
+      method: 'DELETE', body: JSON.stringify({ nomor })
+    });
+    if (hasil.id !== id) throw new Error('Penghapusan belum terkonfirmasi. Periksa kembali di Zahir.');
+    STOK_SIMPAN.clear();
+    for (const k of CACHE.keys()) if (k.includes('|lap:sample|')) CACHE.delete(k);
+    if (HAL?.cq === 'lap:sample' && kunciLokal(HAL) === key && DATA) {
+      const rows = DATA.filter(r => r.transaction_id !== id);
+      pasangData(HAL, rows, { simpan: false });
+      await LOKAL.set(key, { rows, at: Date.now() });
+      if (HAL?.cq === 'lap:sample' && kunciLokal(HAL) === key) tampil();
+    }
+    toast(`Transaksi ${nomor || id} dihapus dari Zahir`);
+  } catch (err) { toast(err.message); }
+  finally { sedangHapus.delete(id); btn.disabled = false; }
+}, true);
 $('#dBody').addEventListener('click', e => { const b = e.target.closest('[data-sm-edit]'); if (!b) return; e.stopPropagation(); e.preventDefault(); editSample(b.dataset.smEdit, b.dataset.smSumber || 'adj'); }, true);
 
 // ---- pencari untuk gudang, departemen, proyek & akun (seperti pemilih di Zahir): ketik untuk menyaring, ⟳ muat ulang dari Zahir ----
