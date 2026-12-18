@@ -29,7 +29,7 @@ function pgAnalitik(all) {
   const nPen = rr => jumlah('nilai')(pen(rr)), nJual = rr => jumlah('nilai')(jual(rr));
   const rasio = rr => nPen(rr) ? nJual(rr) / nPen(rr) * 100 : null;
   const membeli = rr => { const t = new Set(pen(rr).map(r => r.contact_id)), b = new Set(jual(rr).map(r => r.contact_id)); return t.size ? [...t].filter(x => b.has(x)).length / t.size * 100 : null; };
-  const persen = v => v == null ? '—' : v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
+  const persen = v => v == null ? '—' : persenAngka(v) + '%';
   const B = banding(rows), KV = konversi(rows), konvPct = rr => { const k = rr === rows ? KV : konversi(rr); return k.q.length ? k.q.filter(q => q.konv).length / k.q.length * 100 : null; };
   $('#kpis').innerHTML = kpi('Penjualan', rpS(nJual(rows)), n0(banyak(r => r.transaction_id)(jual(rows))) + ' faktur', rp(nJual(rows)), { hero: true, ikon: 'uang', spark: seri(jual(rows), r => num(r.nilai)), banding: B(nJual, rpS) })
     + kpi('Nilai penawaran', rpS(nPen(rows)), n0(pen(rows).length) + ' penawaran', rp(nPen(rows)), { ikon: 'dok', warna: '#E8503A', spark: seri(pen(rows), r => num(r.nilai)), banding: B(nPen, rpS) })

@@ -152,7 +152,7 @@ function tambahBaris() {
 // harga pokok tampil & dikirim untuk semua penyesuaian (Sample In, Sample Pemakaian, Sample Out lama)
 const pakaiHarga = () => SM.sumber === 'adj' && !(IZIN && IZIN.hpp === false);   // tanpa izin HPP: harga diisi server
 const hargaBaris = b => b.hargaAsli !== undefined && b.hargaAsli !== '' ? num(b.hargaAsli) : num(hargaOtomatis(b));
-const rp2 = v => (num(v) < 0 ? '−' : '') + 'Rp ' + Math.abs(num(v)).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+const rp2 = v => (num(v) < 0 ? '−' : '') + 'Rp ' + desimal(Math.abs(num(v)), 'uang', 2);
 function tulisTotal() {
   if (!pakaiHarga()) { $('#smKaki').innerHTML = ''; return; }
   let jml = 0;
@@ -237,10 +237,10 @@ $('#fSample').addEventListener('submit', async e => {
   if (salah.length) { $('#smErr').textContent = salah.join('\n'); return; }
   const keluar = keluarS(), totalQty = isi.reduce((s, b) => s + qtyEfektif(b), 0), g = $('#smGudang').selectedOptions[0].textContent, nama = NAMA_S[SM.jenis];
   const tempat = tf ? `dari ${g} ke ${$('#smKeGudang').selectedOptions[0].textContent}` : `gudang ${g}`;
-  const lebih = keluar && SM.stok && SM.stok.peta ? isi.map((b, i) => { const v = stokProduk(b.produk.id); return v != null && b.produk.stok !== false && qtyEfektif(b) * satuanKonv(b) > v + 1e-9 ? `Baris ${i + 1} (${b.produk.name}): stok tersedia ${qf(v / satuanKonv(b))}` : ''; }).filter(Boolean) : [];
+  const lebih = keluar && SM.stok && SM.stok.peta ? isi.map((b, i) => { const v = stokProduk(b.produk.id); return v != null && b.produk.stok !== false && qtyEfektif(b) * satuanKonv(b) > v + 1e-9 ? `Baris ${i + 1} (${b.produk.name}): stok tersedia ${desimal(v / satuanKonv(b), 'qty', 12, null)}` : ''; }).filter(Boolean) : [];
   const efek = (tf ? 'Stok DIPINDAH dari gudang asal ke gudang tujuan.' : `Stok akan ${keluar ? 'BERKURANG' : 'BERTAMBAH'}.`);
   const awas = lebih.length ? `\n\nPERHATIAN, jumlah melebihi stok tersedia:\n${lebih.join('\n')}` : '';
-  if (!await ask(SM.edit ? `Simpan perubahan ${SM.edit.nomor || ''} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, ${tempat}.${awas}` : `Simpan ${nama} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${qf(totalQty)} unit, ${tempat}.\n${efek} Dokumen langsung terposting (Disetujui) di Zahir dan stok langsung berubah.${awas}`)) return;
+  if (!await ask(SM.edit ? `Simpan perubahan ${SM.edit.nomor || ''} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${desimal(totalQty, 'qty', 12, null)} unit, ${tempat}.${awas}` : `Simpan ${nama} ke Zahir?\n\n${isi.length} barang, total ${keluar ? '−' : '+'}${desimal(totalQty, 'qty', 12, null)} unit, ${tempat}.\n${efek} Dokumen langsung terposting (Disetujui) di Zahir dan stok langsung berubah.${awas}`)) return;
   SM.kirim = true; $('#smSimpan').disabled = true; $('#smSimpan').textContent = 'Menyimpan…';
   try {
     const r = await api(SM.edit ? '/sample/' + encodeURIComponent(SM.edit.id) : '/sample', { method: SM.edit ? 'PUT' : 'POST', body: JSON.stringify({

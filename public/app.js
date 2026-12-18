@@ -196,11 +196,21 @@ async function periksaIzin() {
 
 /* ================= DASBOR ================= */
 const num = v => Number(v) || 0;
-const rp = v => 'Rp ' + Math.round(num(v)).toLocaleString('id-ID');
-function rpS(v) { v = num(v); const a = Math.abs(v), s = v < 0 ? '-' : ''; const f = (x, u) => s + 'Rp ' + x.toLocaleString('id-ID', { maximumFractionDigits: x < 10 ? 2 : 1 }) + ' ' + u;
-  if (a >= 1e12) return f(a / 1e12, 'T'); if (a >= 1e9) return f(a / 1e9, 'M'); if (a >= 1e6) return f(a / 1e6, 'jt'); if (a >= 1e3) return f(a / 1e3, 'rb'); return s + 'Rp ' + Math.round(a).toLocaleString('id-ID'); }
-const qf = v => num(v).toLocaleString('id-ID', { maximumFractionDigits: 2 });
-const pc = (a, b) => b ? (a / b * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%' : '—';
+const formatDigit = new Map();
+function desimal(v, jenis, awal, digit = SET?.digit?.[jenis]) {
+  const tetap = Number.isInteger(digit) && digit >= 0 && digit <= 6;
+  const key = tetap ? digit : 'auto' + awal;
+  if (!formatDigit.has(key)) formatDigit.set(key, new Intl.NumberFormat('id-ID', {
+    minimumFractionDigits: tetap ? digit : 0, maximumFractionDigits: tetap ? digit : awal
+  }));
+  return formatDigit.get(key).format(num(v));
+}
+const persenAngka = v => desimal(v, 'persen', 1);
+const rp = v => 'Rp ' + desimal(v, 'uang', 0);
+function rpS(v) { v = num(v); const a = Math.abs(v), s = v < 0 ? '-' : ''; const f = (x, u) => s + 'Rp ' + desimal(x, 'uang', x < 10 ? 2 : 1) + ' ' + u;
+  if (a >= 1e12) return f(a / 1e12, 'T'); if (a >= 1e9) return f(a / 1e9, 'M'); if (a >= 1e6) return f(a / 1e6, 'jt'); if (a >= 1e3) return f(a / 1e3, 'rb'); return s + 'Rp ' + desimal(a, 'uang', 0); }
+const qf = v => desimal(v, 'qty', 2);
+const pc = (a, b) => b ? persenAngka((a / b * 100)) + '%' : '—';
 const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const tgl = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? `${+m[3]} ${BLN[+m[2] - 1]} ${m[1]}` : (s || ''); };
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -212,7 +222,22 @@ let SET = null, TERAKHIR = '';
 const coKey = () => String(st.company?.id ?? st.slug ?? 'x');
 function muatSet() { try { SET = { ...SET_AWAL, ...JSON.parse(L.get('set.' + coKey()) || '{}') }; } catch { SET = { ...SET_AWAL }; } $('#fAreaLbl').textContent = labelArea(); $('#fArea').options[0].textContent = 'Semua ' + labelArea().toLowerCase(); labelAreaBtn(); }
 const labelArea = () => (SET && SET.area) || 'Area';
-$('#btnSimpanSet').onclick = () => { L.set('set.' + coKey(), JSON.stringify({ area: $('#sArea').value.trim() || SET_AWAL.area })); muatSet(); toast('Pengaturan disimpan'); };
+function isiDigit() {
+  for (const el of $$('[data-digit]')) {
+    const jenis = el.dataset.digit;
+    const pilihan = SET.digit?.[jenis];
+    el.innerHTML = '<option value="">Otomatis</option>' + Array.from({ length: 7 }, (_, i) => `<option value="${i}">${i} digit</option>`).join('');
+    el.value = Number.isInteger(pilihan) && pilihan >= 0 && pilihan <= 6 ? String(pilihan) : '';
+    el.onchange = () => {
+      const n = el.value === '' ? null : Number(el.value);
+      const contoh = desimal(jenis === 'persen' ? 12.345678 : 1234.567891, jenis, { qty: 2, uang: 0, persen: 1 }[jenis], n);
+      el.nextElementSibling.textContent = 'Contoh ' + (jenis === 'uang' ? 'Rp ' : '') + contoh + (jenis === 'persen' ? '%' : '');
+    };
+    el.onchange();
+  }
+}
+const bacaDigit = () => Object.fromEntries($$('[data-digit]').map(el => [el.dataset.digit, el.value === '' ? null : Number(el.value)]));
+$('#btnSimpanSet').onclick = () => { L.set('set.' + coKey(), JSON.stringify({ digit: bacaDigit(), area: $('#sArea').value.trim() || SET_AWAL.area })); muatSet(); toast('Pengaturan disimpan'); };
 // cek respons laporan API: kolom mana yang terbaca + contoh data mentah (untuk menyesuaikan bila format laporan Zahir berbeda)
 async function cekLaporan(jenis) {
   const { dari, sampai } = periode(); const el = $('#cekHasil'); el.textContent = 'Mengambil…';
@@ -324,7 +349,7 @@ function infoPeriode() {
 }
 // persen naik/turun. poin=true untuk nilai yang sudah berupa persen (selisih dalam poin)
 function delta(kini, lalu, poin) {
-  const f = v => Math.abs(v).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  const f = v => persenAngka(Math.abs(v));
   if (kini == null || lalu == null || (!poin && !lalu && kini)) return { cls: 'tetap', teks: '— tanpa pembanding' };
   const s = poin ? kini - lalu : lalu ? (kini - lalu) / Math.abs(lalu) * 100 : 0;
   if (Math.abs(s) < 0.05) return { cls: 'tetap', teks: '● tetap' };
@@ -700,7 +725,7 @@ let DRILL = null;
 const siapEksporDrill = () => bolehEkspor('csv') || (toast('Peran Anda tidak memiliki izin ekspor CSV'), false);
 const totalKol = (c, rows) => typeof c.total === 'function' ? c.total(rows) : (c.fmt || qf)(rows.reduce((s, r) => s + num(c.v ? c.v(r) : r[c.k]), 0));
 // nilai dalam mata uang dokumen (penawaran: sesuai input, mis. USD); IDR / kosong = Rupiah
-const uang = (v, mu) => { mu = String(mu || '').toUpperCase(); return !mu || mu === 'IDR' || mu === 'RP' ? rp(v) : mu + ' ' + num(v).toLocaleString('id-ID', { maximumFractionDigits: 2 }); };
+const uang = (v, mu) => { mu = String(mu || '').toUpperCase(); return !mu || mu === 'IDR' || mu === 'RP' ? rp(v) : mu + ' ' + desimal(v, 'uang', 2); };
 // jumlah per mata uang, mis. "USD 1.300 + Rp 22.477.360" (mata uang berbeda tidak dijumlahkan)
 const totalUang = list => { const m = new Map(); for (const r of list) { const k = String(r.mata_uang || 'IDR').toUpperCase(); m.set(k, (m.get(k) || 0) + num(r.nilai_asli ?? r.nilai)); } return m.size ? [...m].map(([k, v]) => uang(v, k)).join(' + ') : rp(0); };
 const kolNilai = { k: 'nilai', label: 'Nilai', num: true, fmt: (v, r) => uang(r.nilai_asli ?? v, r.mata_uang), total: totalUang };
@@ -857,7 +882,7 @@ async function rute() {
   $$('[data-nav]').forEach(a => a.classList.toggle('on', a.dataset.nav === tujuan));
   if (!tujuan) { HAL = null; resetData(); halaman('pgDash'); $('#filters').classList.add('hide'); banner('Peran Anda belum memiliki menu. Hubungi Admin dashboard.'); return; }
   if (tujuan === 'akses') { $('#pageTitle').textContent = 'Tim & Akses'; $('#filters').classList.add('hide'); banner(''); halaman('pgAkses'); bukaAkses(); return; }
-  if (tujuan === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; $('#filters').classList.add('hide'); halaman('pgSet'); $('#sArea').value = SET.area; return; }
+  if (tujuan === 'pengaturan') { $('#pageTitle').textContent = 'Pengaturan'; $('#filters').classList.add('hide'); halaman('pgSet'); $('#sArea').value = SET.area; isiDigit(); return; }
   TERAKHIR = tujuan; HAL = PAGES[TERAKHIR];
   if (typeof aturAksiSample === 'function') aturAksiSample();
   $('#pageTitle').textContent = HAL.judul; $('#filters').classList.toggle('hide', !!HAL.tanpaFilter); $('.f-ket').classList.toggle('hide', !!HAL.tanpaFilter); halaman('pgDash');
@@ -1132,7 +1157,7 @@ function pgTopJual(all, jenis) {
   $('#kpis').innerHTML = kpi(metrik === 'qty' ? 'Qty terjual' : 'Penjualan', metrik === 'qty' ? qf(rows.reduce((s, r) => s + num(r.qty), 0)) : rpS(total), metrik === 'qty' ? rpS(total) + ' penjualan' : 'sebelum pajak', rp(total), { hero: true, ikon: metrik === 'qty' ? 'tumpuk' : 'uang', spark: seri(rows, r => num(metrik === 'qty' ? r.qty : r.nilai)), banding: B(jumlah(metrik === 'qty' ? 'qty' : 'nilai'), metrik === 'qty' ? qf : rpS) })
     + kpi('Faktur', n0(faktur), 'faktur penjualan', '', { ikon: 'dok', warna: '#E8503A', spark: seri(rows, unik(r => r.transaction_id)), banding: B(banyak(r => r.transaction_id), n0) })
     + kpi(isP ? 'Pelanggan membeli' : 'Barang terjual', n0(semua.length), isP ? '' : 'jenis barang', '', { ikon: isP ? 'orang' : 'kotak', warna: '#2E9E5B', banding: B(banyak(kunci), n0) })
-    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { id: 'kPorsi', klik: dataLalu() && !dataLalu().gagal ? `Klik untuk melihat ${isP ? 'pelanggan' : 'barang'} mana yang membuat porsi naik/turun` : '', ikon: 'persen', warna: '#E39B2C', banding: B(porsiTop, v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%', true) });
+    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { id: 'kPorsi', klik: dataLalu() && !dataLalu().gagal ? `Klik untuk melihat ${isP ? 'pelanggan' : 'barang'} mana yang membuat porsi naik/turun` : '', ikon: 'persen', warna: '#E39B2C', banding: B(porsiTop, v => persenAngka(v) + '%', true) });
   klikKartu('#kPorsi.klik', () => detailPembanding({ rows, buat, metrik, isP, filterLalu: isP ? null : r => lolosSatuan(r.satuan) }));
   const komp = VIEW[jenis + 'K'] || 'sales';   // top pelanggan: komparasi per salesman / per departemen (warna berbeda)
   const tools = `<div class="alat-t">${isP ? segHtml(jenis + 'Komp', [['sales', 'Per salesman'], ['dept', 'Per ' + A.toLowerCase()]], komp) : ''}${segHtml(jenis + 'Met', isP ? [['nilai', 'Nilai'], ['qty', 'Qty']] : [['qty', 'Qty terjual'], ['nilai', 'Nilai']], metrik)}</div>`;
@@ -1173,7 +1198,7 @@ function pgTopJual(all, jenis) {
     { k: 'qty', label: 'Qty', num: true, fmt: qf, total: true }, ...(isP ? [] : [{ k: 'satuan', label: 'Satuan' },
       { k: 'stok', label: 'Stok', num: true, v: r => stokMin(r.key)?.tersedia ?? '', fmt: v => v === '' ? '—' : qf(v) },
       { k: 'stokSt', label: 'Status stok', v: r => statusStok(stokMin(r.key))?.t || '', html: r => { const st = statusStok(stokMin(r.key)); return st ? `<span class="st st-stok-${st.c || 'na'}">${esc(st.t)}</span>` : '<span class="muted">—</span>'; } }]),
-    { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'porsi', label: 'Porsi', num: true, v: r => total ? r.nilai / total * 100 : 0, fmt: v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%' }, { k: 'akhir', label: 'Terakhir', fmt: tgl, cls: 'nw' }];
+    { k: 'nilai', label: 'Nilai', num: true, fmt: rp, total: true }, { k: 'porsi', label: 'Porsi', num: true, v: r => total ? r.nilai / total * 100 : 0, fmt: v => persenAngka(v) + '%' }, { k: 'akhir', label: 'Terakhir', fmt: tgl, cls: 'nw' }];
   const klik = r => lihat(r.key);
   if (mode === 'sales') {
     const out = [];
@@ -1199,10 +1224,10 @@ function labelPeriode(dari, sampai) {
   if (dari.slice(0, 7) === sampai.slice(0, 7) && dari.slice(8) === '01') return BLN[+dari.slice(5, 7) - 1] + ' ' + dari.slice(0, 4) + (+sampai.slice(8) < 28 ? ' s.d. ' + +sampai.slice(8) : '');
   return tgl(dari) + ' – ' + tgl(sampai);
 }
-const persenUbah = (a, b) => !b ? (a ? 'baru' : '—') : ((a - b) / Math.abs(b) * 100 >= 0 ? '+' : '') + ((a - b) / Math.abs(b) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%';
+const persenUbah = (a, b) => !b ? (a ? 'baru' : '—') : ((a - b) / Math.abs(b) * 100 >= 0 ? '+' : '') + persenAngka(((a - b) / Math.abs(b) * 100)) + '%';
 // #6: top 15 periode ini dibandingkan dengan periode pembanding, per barang / pelanggan (qty & nilai)
 const klikKartu = (sel, fn) => { const el = $(sel); if (!el) return; el.onclick = fn; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; };
-const poin = v => (v > 0 ? '+' : '') + v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' poin';
+const poin = v => (v > 0 ? '+' : '') + persenAngka(v) + ' poin';
 // rincian kartu "Porsi top 15" saat Bandingkan aktif: porsi tiap item (nilai item ÷ total) di periode ini dan pembanding.
 // Daftar = gabungan top 15 kedua periode, diurutkan dari yang paling menaikkan porsi; item yang keluar/masuk top 15 ikut terlihat.
 function detailPembanding({ rows, buat, metrik, isP, filterLalu, opsiSaring, nama }) {
@@ -1293,7 +1318,7 @@ function pgPembelian(all) {
   $('#kpis').innerHTML = kpi('Pembelian', rpS(total), 'sebelum pajak', rp(total), { hero: true, ikon: 'uang', banding: B(jumlah('nilai'), rpS) })
     + kpi('Qty dibeli', qf(qty), 'semua satuan', '', { ikon: 'tumpuk', warna: '#2E9E5B', banding: B(jumlah('qty'), qf) })
     + kpi('Pemasok', n0(semua.filter(g => g.key !== '_lain').length), n0(new Set(rows.map(r => r.product_id)).size) + ' jenis barang dibeli', '', { ikon: 'orang', warna: '#E8503A', banding: B(rr => new Set(rr.map(kunci).filter(k => k !== '_lain')).size, n0) })
-    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { id: 'kPorsi', klik: adaLalu ? 'Klik untuk melihat pemasok mana yang membuat porsi naik/turun' : '', ikon: 'persen', warna: '#E39B2C', banding: B(rr => { const t = jumlah('nilai')(rr); return t ? teratas(buat(rr), g => g[metrik]).reduce((s, g) => s + g.nilai, 0) / t * 100 : null; }, v => v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + '%', true) });
+    + kpi('Porsi top 15', pc(porsi, total), rpS(porsi) + ' dari total', '', { id: 'kPorsi', klik: adaLalu ? 'Klik untuk melihat pemasok mana yang membuat porsi naik/turun' : '', ikon: 'persen', warna: '#E39B2C', banding: B(rr => { const t = jumlah('nilai')(rr); return t ? teratas(buat(rr), g => g[metrik]).reduce((s, g) => s + g.nilai, 0) / t * 100 : null; }, v => persenAngka(v) + '%', true) });
   klikKartu('#kPorsi.klik', () => detailPembanding({ rows, buat, metrik, isP: true, nama: 'pemasok', opsiSaring: SR }));
   const fmt = metrik === 'qty' ? qf : rpS, full = metrik === 'qty' ? v => qf(v) + ' qty' : rp;
   const satU = g => [...g.sat].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(', ');

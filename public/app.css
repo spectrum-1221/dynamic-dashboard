@@ -769,3 +769,5 @@ html[data-tema=gelap] .ak-bar.ubah{background:#3A2C12}
   #dTbl.sm-list thead tr{display:flex;flex-wrap:wrap;background:var(--soft)}
   #dTbl.sm-list tfoot td:empty{display:none}
 }
+
+.digit-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;margin:14px 0}.digit-set .fl{min-width:0;margin:0}.digit-set select{width:100%}
